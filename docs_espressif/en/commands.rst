@@ -134,8 +134,8 @@ All commands start with ``ESP-IDF:``.
      - Open a terminal with IDF_PATH and Python virtual environment activated.
    * - Open Get Started Walkthrough
      - Open the ESP-IDF Get Started walkthrough. More information can be found in :ref:`extension activation <extension-activation>`.
-   * - OpenOCD Adaptor (serial & location)
-     - Toggle the status bar item that shows the OpenOCD adapter serial number (S) and USB adapter location (L), useful to verify which adapter will be used when multiple devices are connected.
+   * - OpenOCD Adapter (Serial & Location)
+     - Clear the OpenOCD adapter serial number and USB location stored for the current project, and stop the OpenOCD server if it is running. These values are stored when you choose a connected board in **Set Espressif Device Target** or **Select OpenOCD Board Configuration**, so that OpenOCD attaches to that specific board when several are connected. Run this command after swapping boards if OpenOCD fails with ``No device matches the serial string``. The current values are shown in the ``[Adapter] S:<serial> L:<location>`` status bar item, which can be enabled from the ESP-IDF Explorer commands list.
    * - OpenOCD Manager
      - Start or stop the OpenOCD server used for JTAG flash and debugging.
    * - Open ESP-IDF Install Manager
