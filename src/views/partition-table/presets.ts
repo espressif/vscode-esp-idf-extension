@@ -82,7 +82,7 @@ export const PARTITION_PRESETS: PartitionPreset[] = [
       { name: "nvs", type: "data", subtype: "nvs", size: 0x6000 },
       { name: "phy_init", type: "data", subtype: "phy", size: 0x1000 },
       { name: "factory", type: "app", subtype: "factory", size: 0x12c000 },
-      { name: "zb_storage", type: "data", subtype: "nvs", size: 0x4000 },
+      { name: "zb_storage", type: "data", subtype: "fat", size: 0x4000 },
       { name: "zb_fct", type: "data", subtype: "fat", size: 0x400 },
     ],
   },
