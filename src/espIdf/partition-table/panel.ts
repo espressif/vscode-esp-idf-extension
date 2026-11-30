@@ -42,6 +42,8 @@ export class PartitionTableEditorPanel {
 
   private filePath: string;
   private metadata: PartitionEditorMetadata;
+  private loadRequest = 0;
+  private documentGeneration = 0;
 
   public static show(
     extensionPath: string,
@@ -52,18 +54,43 @@ export class PartitionTableEditorPanel {
       ? window.activeTextEditor.viewColumn
       : undefined;
     if (!!PartitionTableEditorPanel.instance) {
-      PartitionTableEditorPanel.instance.metadata = metadata;
-      if (PartitionTableEditorPanel.instance.filePath === filePath) {
-        PartitionTableEditorPanel.instance.panel.reveal(column);
+      const instance = PartitionTableEditorPanel.instance;
+      if (instance.filePath === filePath) {
+        instance.metadata = metadata;
+        instance.panel.reveal(column);
         return;
       }
-      PartitionTableEditorPanel.instance.filePath = filePath;
-      PartitionTableEditorPanel.instance.getCSVFrom(filePath).then((csv) => {
-        if (!PartitionTableEditorPanel.instance) {
-          return;
+      const request = ++instance.loadRequest;
+      instance.getCSVFrom(filePath).then(
+        (csv) => {
+          if (
+            PartitionTableEditorPanel.instance !== instance ||
+            instance.loadRequest !== request
+          ) {
+            return;
+          }
+          instance.filePath = filePath;
+          instance.metadata = metadata;
+          instance.documentGeneration += 1;
+          instance.initDataToWebview(csv);
+        },
+        (error: unknown) => {
+          if (
+            PartitionTableEditorPanel.instance !== instance ||
+            instance.loadRequest !== request
+          ) {
+            return;
+          }
+          const err = error instanceof Error ? error : new Error(String(error));
+          Logger.errorNotify(
+            `Failed to read the partition table file ${filePath}.`,
+            err,
+            "PartitionTableEditorPanel show",
+            undefined,
+            false
+          );
         }
-        PartitionTableEditorPanel.instance.initDataToWebview(csv);
-      });
+      );
       return;
     }
     const panel = window.createWebviewPanel(
@@ -169,13 +196,21 @@ export class PartitionTableEditorPanel {
       case "updateFlashSize": {
         const bytes = Number(message.flashSizeBytes);
         const workspace = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+        const documentPath = this.filePath;
+        const generation = this.documentGeneration;
         void setSdkconfigFlashSize(workspace.uri, this.extensionPath, bytes).then(
           (updated) => {
-            if (!updated || PartitionTableEditorPanel.instance !== this) {
+            const panel = PartitionTableEditorPanel.instance;
+            if (
+              !updated ||
+              !panel ||
+              panel.filePath !== documentPath ||
+              panel.documentGeneration !== generation
+            ) {
               return;
             }
-            this.metadata = { ...this.metadata, flashSizeBytes: bytes };
-            this.sendMessageToWebView("flashSizeUpdated", {
+            panel.metadata = { ...panel.metadata, flashSizeBytes: bytes };
+            panel.sendMessageToWebView("flashSizeUpdated", {
               flashSizeBytes: bytes,
             });
           }

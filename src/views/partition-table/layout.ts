@@ -491,19 +491,19 @@ function hasOverlap(
   const sorted = placed
     .filter((part) => part.size > 0)
     .sort((a, b) => a.offset - b.offset || a.index - b.index);
+  let furthestEnd = 0;
+  let furthestChangedEnd = 0;
   for (const part of sorted) {
-    if (part.offset < base && part.index >= changedFrom) {
+    const changed = part.index >= changedFrom;
+    if (changed && (part.offset < base || part.offset < furthestEnd)) {
       return true;
     }
-  }
-  for (let i = 1; i < sorted.length; i++) {
-    const previous = sorted[i - 1];
-    const current = sorted[i];
-    if (current.offset >= previous.end) {
-      continue;
-    }
-    if (previous.index >= changedFrom || current.index >= changedFrom) {
+    if (!changed && part.offset < furthestChangedEnd) {
       return true;
+    }
+    furthestEnd = Math.max(furthestEnd, part.end);
+    if (changed) {
+      furthestChangedEnd = Math.max(furthestChangedEnd, part.end);
     }
   }
   return false;

@@ -23,10 +23,13 @@ import { flashSizeChoiceForBytes, flashSizeSetRequest } from "./flashMetadata";
 
 const UPDATE_FAILED =
   "Could not update CONFIG_ESPTOOLPY_FLASHSIZE because the SDK Configuration editor did not start.";
+const OTHER_WORKSPACE =
+  "Could not update CONFIG_ESPTOOLPY_FLASHSIZE because the SDK Configuration editor is running for another workspace.";
 
 /**
  * Writes a standard `ESPTOOLPY_FLASHSIZE_*` choice into sdkconfig.
- * Returns false when `bytes` is not one of those choices or confserver does not start.
+ * Returns false when `bytes` is not one of those choices, confserver serves
+ * another workspace, or confserver does not start.
  */
 export async function setSdkconfigFlashSize(
   workspace: Uri,
@@ -35,6 +38,16 @@ export async function setSdkconfigFlashSize(
 ): Promise<boolean> {
   const choice = flashSizeChoiceForBytes(bytes);
   if (!choice || choice.bytes !== bytes) {
+    return false;
+  }
+  if (!ConfserverProcess.canServeWorkspace(workspace)) {
+    Logger.errorNotify(
+      OTHER_WORKSPACE,
+      new Error("Confserver process belongs to a different workspace."),
+      "partition-table setSdkconfigFlashSize",
+      undefined,
+      false
+    );
     return false;
   }
   try {

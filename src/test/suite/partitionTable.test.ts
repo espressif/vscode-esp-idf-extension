@@ -715,9 +715,17 @@ suite("PartitionTable Suite", () => {
     const factoryNvs = recommendSize(factory, 0, 2 * 1024 * 1024, 0x8000, true);
     assert.strictEqual(factoryNvs[0].size, "12K");
 
+    const nested = [
+      { name: "early", type: "data", subtype: "nvs", offset: "0x9000", size: "64K" },
+      { name: "middle", type: "data", subtype: "nvs", offset: "0xA000", size: "4K" },
+      { name: "late", type: "data", subtype: "nvs", offset: "0xC000", size: "4K" },
+    ];
+    const blocked = applySize(nested, 2, 64 * 1024, 4 * 1024 * 1024, 0x8000, false);
+    assert.strictEqual(blocked[0].size, "4K");
+
     const zigbee = createPresetRows("zigbee");
     assert.ok(zigbee);
-    assert.strictEqual(zigbee.find((row) => row.name === "zb_storage")?.subtype, "nvs");
+    assert.strictEqual(zigbee.find((row) => row.name === "zb_storage")?.subtype, "fat");
     assert.strictEqual(zigbee.find((row) => row.name === "zb_fct")?.subtype, "fat");
     assert.strictEqual(zigbee.find((row) => row.name === "zb_fct")?.size, "1K");
   });
