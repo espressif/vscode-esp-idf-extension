@@ -39,6 +39,14 @@ import {
 } from "./util/disassembly";
 import { invalidConfiguration } from "../../common/error/knownError";
 import {
+  callInstructionAt,
+  directCallNear,
+  isStubCpuTrampoline,
+  isWindowExceptionFrame,
+  stepIntoCall,
+  StubStepIntoCall,
+} from "./gdbstubStep";
+import {
   isProjectSource,
   StubStopFrame,
   StubThreadFrames,
@@ -245,6 +253,20 @@ export class GDBDebugSession extends LoggingDebugSession {
   /** Temporary address breakpoints for one stub Step Over. */
   protected stubStepTempBreakpoints: string[] = [];
   protected stubTrampolineResumeStarted = false;
+  /**
+   * UART Step Into must not present the Xtensa window-spill handler.
+   * `call4/8/12` runs that handler before the callee, and a source step
+   * stops there because the assembly file has line numbers.
+   */
+  protected stubStepInto = false;
+  /** `callx` instruction the step is waiting on, before it executes. */
+  protected stubStepIntoCallSite?: number;
+  protected stubStepIntoRegister?: string;
+  /** Leave a spill handler one instruction at a time when its target is unknown. */
+  protected stubStepIntoUnwind = false;
+  protected stubTrampolineHops = 0;
+  /** Times a retried windowed call was resumed after RFWO. */
+  protected stubStepIntoRetries = 0;
   protected stubStoppedFrame?: {
     file?: string;
     fullname?: string;
@@ -1318,28 +1340,7 @@ export class GDBDebugSession extends LoggingDebugSession {
     fullname?: string;
     func?: string;
   } | undefined): boolean {
-    if (!frame) {
-      return false;
-    }
-    const base = (frame.fullname || frame.file || "")
-      .replace(/\\/g, "/")
-      .split("/")
-      .pop()
-      ?.toLowerCase();
-    if (
-      base === "xtensa_vectors.s" ||
-      base === "xtensa_context.s" ||
-      base === "portasm.s" ||
-      base === "vectors.s"
-    ) {
-      return true;
-    }
-    if (frame.func === "esp_cpu_wait_for_intr") {
-      return true;
-    }
-    return /^(?:windowoverflow|windowunderflow|_xt_|xt_alloca|xt_syscall)/i.test(
-      frame.func || ""
-    );
+    return isStubCpuTrampoline(frame);
   }
 
   protected async continueToStubLine(file: string, line: number): Promise<void> {
@@ -2016,11 +2017,429 @@ export class GDBDebugSession extends LoggingDebugSession {
     }
   }
 
+  protected frameCodeAddress(frame?: { addr?: string }): number | undefined {
+    const raw = frame?.addr?.trim();
+    if (!raw) {
+      return undefined;
+    }
+    const hex = raw.match(/0x([0-9a-f]+)/i);
+    if (hex) {
+      const parsed = parseInt(hex[1], 16);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    }
+    return this.parseCodeAddress(raw);
+  }
+
+  protected async refreshStubTopFrame(): Promise<void> {
+    try {
+      const listed = await mi.sendStackListFramesRequest(this.gdb, {
+        lowFrame: 0,
+        highFrame: 0,
+      });
+      const top = listed.stack?.[0];
+      if (top) {
+        this.stubStoppedFrame = top;
+      }
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not read the current frame: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
+  }
+
+  protected resetStubStepInto(): void {
+    this.stubStepInto = false;
+    this.stubStepIntoCallSite = undefined;
+    this.stubStepIntoRegister = undefined;
+    this.stubStepIntoUnwind = false;
+    this.stubTrampolineHops = 0;
+    this.stubStepIntoRetries = 0;
+  }
+
+  protected finishStubStepInto(result: any): void {
+    if (!this.stubStepInto) {
+      return;
+    }
+    void this.clearStubStepTempBreakpoints();
+    void this.restoreStubStepBreakpoints();
+    this.noteStubStop(result);
+    this.resetStubStepInto();
+    this.sendStoppedEvent("step", this.stubCurrentThreadId || 1, true);
+  }
+
+  protected async readCodeRegister(
+    register: string
+  ): Promise<number | undefined> {
+    try {
+      const result = await mi.sendDataEvaluateExpression(
+        this.gdb,
+        `$${register}`
+      );
+      const match = result.value?.match(/0x([0-9a-f]+)/i);
+      if (!match) {
+        return undefined;
+      }
+      const parsed = parseInt(match[1], 16);
+      return Number.isFinite(parsed) && parsed > 0x1000 ? parsed : undefined;
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not read $${register}: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return undefined;
+    }
+  }
+
+  protected async lookupStubStepIntoCall(
+    pc: number,
+    originLine: number
+  ): Promise<StubStepIntoCall | undefined> {
+    try {
+      const decoded = await mi.sendDataDisassemble(
+        this.gdb,
+        `0x${pc.toString(16)}`,
+        `0x${(pc + 0x80).toString(16)}`
+      );
+      return stepIntoCall(
+        this.flattenStubDisassembly(decoded),
+        pc,
+        originLine
+      );
+    } catch (err) {
+      logger.warn(
+        `Stub step into disassembly failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Continue to the callee when its address is known. False means the
+   * caller should source-step instead.
+   */
+  protected async tryArmStubStepInto(
+    call: StubStepIntoCall | undefined,
+    pc: number | undefined
+  ): Promise<boolean> {
+    try {
+      if (call?.kind === "direct") {
+        await this.continueToStubAddresses([call.address]);
+        return true;
+      }
+      if (call?.kind === "indirect" && pc !== undefined && call.at === pc) {
+        const target = await this.readCodeRegister(call.register);
+        if (target === undefined) {
+          return false;
+        }
+        await this.continueToStubAddresses([target]);
+        return true;
+      }
+      if (call?.kind === "indirect") {
+        this.stubStepIntoCallSite = call.at;
+        this.stubStepIntoRegister = call.register;
+        await this.continueToStubAddresses([call.at]);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not arm a breakpoint: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      await this.clearStubStepTempBreakpoints();
+      this.stubStepIntoCallSite = undefined;
+      this.stubStepIntoRegister = undefined;
+      return false;
+    }
+  }
+
+  protected async calleeAddressFromStack(): Promise<number | undefined> {
+    try {
+      const listed = await mi.sendStackListFramesRequest(this.gdb, {
+        lowFrame: 0,
+        highFrame: 8,
+      });
+      for (const frame of listed.stack || []) {
+        if (isWindowExceptionFrame(frame)) {
+          continue;
+        }
+        const pc = this.frameCodeAddress(frame);
+        if (pc === undefined) {
+          continue;
+        }
+        const start = Math.max(0, pc - 16);
+        const decoded = await mi.sendDataDisassemble(
+          this.gdb,
+          `0x${start.toString(16)}`,
+          `0x${(pc + 8).toString(16)}`
+        );
+        const target = directCallNear(
+          this.flattenStubDisassembly(decoded),
+          pc
+        );
+        if (target !== undefined) {
+          // The call is about to be re-executed. A breakpoint on that line
+          // would stop in the caller instead of the callee.
+          const source = this.stubFrameSource(frame.file, frame.fullname);
+          await this.disableBreakpointsOnStubLine(
+            source?.path,
+            this.stubFrameLine(frame.line)
+          );
+          return target;
+        }
+      }
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not read the call: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
+    return undefined;
+  }
+
+  protected async stepInstructionOrFinish(): Promise<void> {
+    try {
+      await mi.sendExecStepInstruction(this.gdb);
+    } catch (err) {
+      logger.warn(
+        `Stub step into instruction step failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      this.finishStubStepInto({
+        reason: "step",
+        frame: this.stubStoppedFrame,
+      });
+    }
+  }
+
+  protected async beginStubStepIntoUnwind(): Promise<void> {
+    if (!this.stubStepIntoUnwind) {
+      this.stubStepIntoUnwind = true;
+      this.stubTrampolineHops = 0;
+      logger.warn(
+        "Stub step into is single-stepping out of the Xtensa window handler"
+      );
+    }
+    await this.stepInstructionOrFinish();
+  }
+
+  protected async recoverStubStepIntoTarget(): Promise<void> {
+    if (!this.stubStepInto) {
+      return;
+    }
+    const target = await this.calleeAddressFromStack();
+    if (target !== undefined) {
+      try {
+        await this.continueToStubAddresses([target]);
+        return;
+      } catch (err) {
+        logger.warn(
+          `Stub step into could not resume to the callee: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+        await this.clearStubStepTempBreakpoints();
+      }
+    }
+    await this.beginStubStepIntoUnwind();
+  }
+
+  protected async redirectStubStepInto(): Promise<void> {
+    const register = this.stubStepIntoRegister;
+    this.stubStepIntoCallSite = undefined;
+    this.stubStepIntoRegister = undefined;
+    await this.clearStubStepTempBreakpoints();
+    const target = register
+      ? await this.readCodeRegister(register)
+      : undefined;
+    if (target === undefined) {
+      try {
+        await mi.sendExecStep(this.gdb);
+      } catch (err) {
+        logger.warn(
+          `Stub step into failed at an indirect call: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+        this.finishStubStepInto({
+          reason: "step",
+          frame: this.stubStoppedFrame,
+        });
+      }
+      return;
+    }
+    try {
+      await this.continueToStubAddresses([target]);
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not enter an indirect call: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      await this.clearStubStepTempBreakpoints();
+      await this.beginStubStepIntoUnwind();
+    }
+  }
+
+  protected async abandonCallSiteAndRecover(): Promise<void> {
+    this.stubStepIntoCallSite = undefined;
+    this.stubStepIntoRegister = undefined;
+    await this.clearStubStepTempBreakpoints();
+    await this.recoverStubStepIntoTarget();
+  }
+
+  /**
+   * RFWO re-executes the call that spilled. Stepping out of the handler can
+   * land back on that call; run it again so Step Into still enters the callee.
+   */
+  protected async resumeRetriedCall(result: any): Promise<void> {
+    const pc = this.frameCodeAddress(result?.frame);
+    if (pc === undefined || this.stubStepIntoRetries >= 2) {
+      this.finishStubStepInto(result);
+      return;
+    }
+    let call: StubStepIntoCall | undefined;
+    try {
+      const decoded = await mi.sendDataDisassemble(
+        this.gdb,
+        `0x${pc.toString(16)}`,
+        `0x${(pc + 8).toString(16)}`
+      );
+      call = callInstructionAt(this.flattenStubDisassembly(decoded), pc);
+    } catch (err) {
+      logger.warn(
+        `Stub step into could not read the retried call: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
+    if (!call) {
+      this.finishStubStepInto(result);
+      return;
+    }
+    const frame = result?.frame;
+    const source = frame
+      ? this.stubFrameSource(frame.file, frame.fullname)
+      : undefined;
+    await this.disableBreakpointsOnStubLine(
+      source?.path,
+      this.stubFrameLine(frame?.line)
+    );
+    this.stubStepIntoRetries++;
+    this.stubStepIntoUnwind = false;
+    this.stubTrampolineHops = 0;
+    const armed = await this.tryArmStubStepInto(call, pc);
+    if (!armed) {
+      this.finishStubStepInto(result);
+    }
+  }
+
+  protected consumeStubStepIntoStop(result: any): void {
+    const frame = result?.frame;
+    const spill = isWindowExceptionFrame(frame);
+    if (this.stubStepIntoUnwind) {
+      if (spill && this.stubTrampolineHops < 48) {
+        this.stubTrampolineHops++;
+        void this.stepInstructionOrFinish();
+        return;
+      }
+      void this.resumeRetriedCall(result);
+      return;
+    }
+    const here = this.frameCodeAddress(frame);
+    if (
+      !spill &&
+      this.stubStepIntoCallSite !== undefined &&
+      here === this.stubStepIntoCallSite
+    ) {
+      void this.redirectStubStepInto();
+      return;
+    }
+    if (spill) {
+      if (this.stubStepIntoCallSite !== undefined) {
+        void this.abandonCallSiteAndRecover();
+        return;
+      }
+      if (this.stubStepTempBreakpoints.length > 0 && this.stubTrampolineHops < 3) {
+        this.stubTrampolineHops++;
+        void mi.sendExecContinue(this.gdb);
+        return;
+      }
+      if (this.stubTrampolineHops < 3) {
+        this.stubTrampolineHops++;
+        void this.recoverStubStepIntoTarget();
+        return;
+      }
+      void this.beginStubStepIntoUnwind();
+      return;
+    }
+    this.finishStubStepInto(result);
+  }
+
+  /**
+   * Step Into on the UART stub. A windowed call spills in xtensa_vectors.S
+   * before the callee runs; continuing to the callee skips that file.
+   */
+  protected async stepIntoStubSource(threadId?: number): Promise<void> {
+    await this.selectStubThread(threadId);
+    await this.refreshStubTopFrame();
+    const frame = this.stubStoppedFrame;
+    this.resetStubStepInto();
+    this.stubStepInto = true;
+    try {
+      if (isWindowExceptionFrame(frame)) {
+        await this.recoverStubStepIntoTarget();
+        return;
+      }
+      const source = frame
+        ? this.stubFrameSource(frame.file, frame.fullname)
+        : undefined;
+      const line = this.stubFrameLine(frame?.line);
+      const pc = this.frameCodeAddress(frame);
+      try {
+        await mi.sendStackSelectFrame(this.gdb, { framenum: 0 });
+      } catch (err) {
+        logger.warn(
+          `stack-select-frame failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+      }
+      await this.disableBreakpointsOnStubLine(source?.path, line);
+      const call =
+        pc !== undefined && line
+          ? await this.lookupStubStepIntoCall(pc, line)
+          : undefined;
+      const armed = await this.tryArmStubStepInto(call, pc);
+      if (!armed) {
+        await mi.sendExecStep(this.gdb);
+      }
+    } catch (err) {
+      this.resetStubStepInto();
+      await this.clearStubStepTempBreakpoints();
+      await this.restoreStubStepBreakpoints();
+      throw err;
+    }
+  }
+
   protected async stepInRequest(
     response: DebugProtocol.StepInResponse,
     args: DebugProtocol.StepInArguments
   ): Promise<void> {
     try {
+      if (this.isHaltedOnAttach && args.granularity !== "instruction") {
+        await this.stepIntoStubSource(args.threadId);
+        this.sendResponse(response);
+        return;
+      }
       if (this.isHaltedOnAttach) {
         await this.selectStubThread(args.threadId);
       }
@@ -2658,6 +3077,13 @@ export class GDBDebugSession extends LoggingDebugSession {
   }
 
   protected handleGDBStopped(result: any) {
+    if (this.isHaltedOnAttach && this.stubStepInto) {
+      if (result?.reason !== "exited" && result?.reason !== "exited-normally") {
+        this.consumeStubStepIntoStop(result);
+        return;
+      }
+      this.resetStubStepInto();
+    }
     if (this.isHaltedOnAttach) {
       const trampoline = this.isStubTrampolineFrame(result?.frame);
       if (
