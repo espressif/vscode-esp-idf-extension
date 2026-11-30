@@ -16,6 +16,7 @@
  */
 
 import * as assert from "assert";
+import { createPinia, setActivePinia } from "pinia";
 import {
   analyzeHeapTrace,
   buildHeapPlotTraces,
@@ -27,6 +28,7 @@ import {
   HeapTraceInput,
   TOTAL_SERIES_NAME,
 } from "../../views/tracing/heapTraceModel";
+import { TraceType, useTracingStore } from "../../views/tracing/store";
 
 const ALLOC = 1;
 const FREE = 2;
@@ -284,6 +286,101 @@ suite("Heap trace model", () => {
     assert.strictEqual(analysis.details[0].inIrq, false);
     assert.deepStrictEqual(analysis.total.x, [1.5]);
     assert.deepStrictEqual(analysis.total.y, [7]);
+  });
+
+  test("keeps the previous heap report when a refresh fails", () => {
+    setActivePinia(createPinia());
+    const store = useTracingStore();
+    store.updateModelWithTraceData({
+      trace: {
+        fileName: "heap.svdat",
+        type: TraceType.HeapTrace,
+        idfPath: "/idf",
+        workspacePath: "/ws",
+      },
+    });
+
+    store.showReport();
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: ALLOC, free: FREE } },
+        events: [
+          {
+            id: ALLOC,
+            ts: 1,
+            addr: "0x1000",
+            size: 32,
+            ctx_name: "main",
+            callers: ["0x400d0000"],
+          },
+        ],
+      },
+    });
+    store.selectDetail(store.detailRows[0]);
+
+    assert.strictEqual(store.heap, true);
+    assert.strictEqual(store.detailRows.length, 1);
+    assert.strictEqual(store.dataPlot.length, 2);
+    assert.strictEqual(store.summary.totalBytes, 32);
+    assert.strictEqual(store.tracePane, true);
+
+    store.showReport();
+    assert.strictEqual(store.isCalculating, true);
+    assert.strictEqual(store.detailRows.length, 1);
+    assert.strictEqual(store.dataPlot.length, 2);
+
+    store.calculateFailed({ error: "project ELF not found" });
+    assert.strictEqual(store.isCalculating, false);
+    assert.strictEqual(store.errorMsg, "project ELF not found");
+    assert.strictEqual(store.heap, true);
+    assert.strictEqual(store.detailRows.length, 1);
+    assert.strictEqual(store.dataPlot.length, 2);
+    assert.strictEqual(store.summary.totalBytes, 32);
+    assert.strictEqual(store.tracePane, true);
+  });
+
+  test("replaces the previous heap report when a refresh succeeds", () => {
+    setActivePinia(createPinia());
+    const store = useTracingStore();
+    store.updateModelWithTraceData({
+      trace: {
+        fileName: "heap.svdat",
+        type: TraceType.HeapTrace,
+        idfPath: "/idf",
+        workspacePath: "/ws",
+      },
+    });
+
+    store.showReport();
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: ALLOC, free: FREE } },
+        events: [
+          { id: ALLOC, ts: 1, addr: "0x1000", size: 32, ctx_name: "main" },
+        ],
+      },
+    });
+    store.selectDetail(store.detailRows[0]);
+    assert.strictEqual(store.tracePane, true);
+
+    store.showReport();
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: ALLOC, free: FREE } },
+        events: [
+          { id: ALLOC, ts: 2, addr: "0x2000", size: 64, ctx_name: "wifi" },
+        ],
+      },
+    });
+
+    assert.strictEqual(store.isCalculating, false);
+    assert.strictEqual(store.summary.totalBytes, 64);
+    assert.deepStrictEqual(store.contexts, ["wifi"]);
+    assert.strictEqual(store.tracePane, false);
+    assert.strictEqual(store.selectedDetailIndex, null);
   });
 });
 

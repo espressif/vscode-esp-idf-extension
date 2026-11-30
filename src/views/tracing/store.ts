@@ -36,10 +36,24 @@ import {
 declare var acquireVsCodeApi: any;
 let vscode: any;
 try {
-  vscode = acquireVsCodeApi();
+  if (typeof acquireVsCodeApi === "function") {
+    vscode = acquireVsCodeApi();
+  }
 } catch (error) {
   // tslint:disable-next-line: no-console
   console.error(error);
+}
+
+function postMessage(message: unknown) {
+  if (!vscode && typeof acquireVsCodeApi === "function") {
+    try {
+      vscode = acquireVsCodeApi();
+    } catch (error) {
+      // tslint:disable-next-line: no-console
+      console.error(error);
+    }
+  }
+  vscode?.postMessage(message);
 }
 
 export enum TraceType {
@@ -214,15 +228,14 @@ export const useTracingStore = defineStore("tracing", () => {
     }
     errorMsg.value = "";
     if (traceType.value === TraceType.HeapTrace) {
-      resetHeapReport();
       isCalculating.value = true;
-      vscode.postMessage({
+      postMessage({
         command: "calculateHeapTrace",
       });
     } else if (traceType.value === TraceType.AppTrace) {
       isCalculating.value = true;
       log.value = "";
-      vscode.postMessage({
+      postMessage({
         command: "calculate",
       });
     } else {
@@ -234,16 +247,23 @@ export const useTracingStore = defineStore("tracing", () => {
 
   function getInitialData() {
     if (!loaded.value) {
-      vscode.postMessage({
+      postMessage({
         command: "webviewLoad",
       });
     }
   }
 
+  let errorTimer: ReturnType<typeof setTimeout> | undefined;
+
   function displayError(err: string) {
-    setTimeout(() => {
+    if (errorTimer !== undefined) {
+      clearTimeout(errorTimer);
+    }
+    errorTimer = setTimeout(() => {
+      errorTimer = undefined;
       errorMsg.value = "";
     }, 5000);
+    errorTimer.unref?.();
     errorMsg.value = err;
   }
 
@@ -273,7 +293,7 @@ export const useTracingStore = defineStore("tracing", () => {
 
   function treeOpenFileHandler(filePath: string, lineNumber: number) {
     const command = "openFileAtLine";
-    vscode.postMessage({
+    postMessage({
       command,
       filePath,
       lineNumber,
@@ -387,6 +407,7 @@ export const useTracingStore = defineStore("tracing", () => {
       pathInfo.value.idfPath = trace.idfPath;
       pathInfo.value.workspacePath = trace.workspacePath;
 
+      resetHeapReport();
       isCalculating.value = false;
       log.value = "";
       heap.value = false;
@@ -456,6 +477,7 @@ export const useTracingStore = defineStore("tracing", () => {
       return;
     }
 
+    resetHeapReport();
     plotDataReceived.value = value.plot;
     analysis.value = nextAnalysis;
     summary.value = nextAnalysis.summary;
@@ -478,7 +500,7 @@ export const useTracingStore = defineStore("tracing", () => {
       addressMap[address] = {};
     });
     callersAddressTranslationTable.value = addressMap;
-    vscode.postMessage({
+    postMessage({
       command: "resolveAddresses",
       addresses: JSON.stringify(addressMap),
     });
