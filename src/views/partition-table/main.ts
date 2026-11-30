@@ -49,6 +49,9 @@ window.addEventListener("message", (event) => {
         store.consumePaste(message.csv);
       }
       break;
+    case "flashSizeUpdated":
+      store.setFlashSize(Number(message.flashSizeBytes));
+      break;
     default:
       break;
   }

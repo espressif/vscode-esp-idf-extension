@@ -21,6 +21,7 @@ const emit = defineEmits<{
   (e: "copy"): void;
   (e: "paste"): void;
   (e: "toggleEqualOta", enabled: boolean): void;
+  (e: "updateFlashSize", bytes: number): void;
 }>();
 
 function onPreset(event: Event) {
@@ -49,6 +50,14 @@ function onPreset(event: Event) {
       <ul v-if="props.warnings.length" class="flash-warnings">
         <li v-for="(warning, index) in props.warnings" :key="index">
           {{ warning.message }}
+          <button
+            v-if="warning.suggestedFlashSizeBytes"
+            class="vscode-button flash-size-button"
+            type="button"
+            @click="emit('updateFlashSize', warning.suggestedFlashSizeBytes)"
+          >
+            Set flash size to {{ formatByteLabel(warning.suggestedFlashSizeBytes) }}
+          </button>
         </li>
       </ul>
     </div>
@@ -61,10 +70,10 @@ function onPreset(event: Event) {
           </option>
         </select>
         <button class="vscode-button" type="button" @click="emit('copy')">
-          Copy CSV
+          Export as CSV in Clipboard
         </button>
         <button class="vscode-button" type="button" @click="emit('paste')">
-          Paste CSV
+          Import Partitions CSV from Clipboard
         </button>
         <label class="equal-ota">
           <input
@@ -138,6 +147,14 @@ function onPreset(event: Event) {
   padding-left: 1.2rem;
   color: var(--vscode-editorWarning-foreground, var(--vscode-editorWarning-foreground));
   font-size: 12px;
+}
+
+.flash-size-button {
+  height: 22px;
+  margin-left: 0.5rem;
+  padding: 0 8px;
+  font-size: 12px;
+  vertical-align: middle;
 }
 
 .settings-table-header {

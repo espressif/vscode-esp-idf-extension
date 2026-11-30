@@ -16,6 +16,8 @@
  * limitations under the License.
  */
 
+import { flashSizeChoiceForBytes } from "../../espIdf/partition-table/flashMetadata";
+
 /** Sector size used by gen_esp32part for data offsets and partition sizes. */
 export const SECTOR_SIZE = 0x1000;
 /** App offsets must be 64 KB aligned so the following app can start on an MMU boundary. */
@@ -74,6 +76,8 @@ export interface FlashSegment {
 
 export interface LayoutWarning {
   message: string;
+  /** Standard flash size that would contain this layout, when one exists. */
+  suggestedFlashSizeBytes?: number;
 }
 
 export interface FlashLayout {
@@ -564,11 +568,20 @@ function buildWarnings(
   if (flashSize > 0) {
     const overflowing = sorted.filter((part) => part.end > flashSize);
     if (overflowing.length) {
-      warnings.push({
+      const highestEnd = overflowing.reduce(
+        (max, part) => Math.max(max, part.end),
+        0
+      );
+      const choice = flashSizeChoiceForBytes(highestEnd);
+      const warning: LayoutWarning = {
         message: `Layout extends past flash (${formatByteLabel(flashSize)}): ${overflowing
           .map(labelOf)
           .join(", ")}.`,
-      });
+      };
+      if (choice && choice.bytes > flashSize) {
+        warning.suggestedFlashSizeBytes = choice.bytes;
+      }
+      warnings.push(warning);
     }
     const free = freeBytesAfterTable(placed, flashSize, partitionTableOffset);
     if (free > 0 && overflowing.length === 0) {

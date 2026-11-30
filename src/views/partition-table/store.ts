@@ -221,6 +221,20 @@ export const usePartitionTableStore = defineStore("partitionTable", () => {
     pasteError.value = "";
   }
 
+  function updateFlashSize(bytes: number) {
+    vscode.postMessage({
+      command: "updateFlashSize",
+      flashSizeBytes: bytes,
+    });
+  }
+
+  function setFlashSize(bytes: number) {
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+      return;
+    }
+    flashSizeBytes.value = bytes;
+  }
+
   return { 
     rows,
     dirty,
@@ -244,5 +258,7 @@ export const usePartitionTableStore = defineStore("partitionTable", () => {
     requestPaste,
     consumePaste,
     clearPasteError,
+    updateFlashSize,
+    setFlashSize,
   }
 });

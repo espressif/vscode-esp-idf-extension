@@ -18,9 +18,44 @@
 
 export const DEFAULT_PARTITION_TABLE_OFFSET = 0x8000;
 
+/** ESP-IDF `ESPTOOLPY_FLASHSIZE_*` choices, in megabytes. */
+const FLASH_SIZE_CHOICES_MB = [1, 2, 4, 8, 16, 32, 64, 128];
+
 export interface PartitionEditorMetadata {
   flashSizeBytes: number;
   partitionTableOffset: number;
+}
+
+export interface FlashSizeChoice {
+  megabytes: number;
+  bytes: number;
+  /** Confserver choice symbol, without the `CONFIG_` prefix. */
+  symbol: string;
+}
+
+/** Smallest standard flash size that can hold `requiredBytes`. */
+export function flashSizeChoiceForBytes(
+  requiredBytes: number
+): FlashSizeChoice | undefined {
+  if (!Number.isFinite(requiredBytes) || requiredBytes <= 0) {
+    return undefined;
+  }
+  const megabytes = FLASH_SIZE_CHOICES_MB.find(
+    (size) => size * 1024 * 1024 >= requiredBytes
+  );
+  if (megabytes === undefined) {
+    return undefined;
+  }
+  return {
+    megabytes,
+    bytes: megabytes * 1024 * 1024,
+    symbol: `ESPTOOLPY_FLASHSIZE_${megabytes}MB`,
+  };
+}
+
+/** Confserver request that selects an `ESPTOOLPY_FLASHSIZE_*` choice. */
+export function flashSizeSetRequest(megabytes: number): string {
+  return `{"version": 2, "set": { "ESPTOOLPY_FLASHSIZE_${megabytes}MB": true }}\n`;
 }
 
 /** `CONFIG_ESPTOOLPY_FLASHSIZE` is stored as `"4MB"`. */

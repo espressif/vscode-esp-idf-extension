@@ -10,6 +10,8 @@ import {
 } from "../../views/partition-table/layout";
 import { createPresetRows } from "../../views/partition-table/presets";
 import {
+  flashSizeChoiceForBytes,
+  flashSizeSetRequest,
   parseFlashSizeBytes,
   parsePartitionTableOffset,
 } from "../../espIdf/partition-table/flashMetadata";
@@ -663,8 +665,41 @@ suite("PartitionTable Suite", () => {
     const preset = createPresetRows("factory");
     assert.ok(preset);
     const overflow = resolveLayout(preset, 2 * 1024 * 1024, 0x8000, true);
-    assert.ok(
-      overflow.warnings.some((warning) => warning.message.includes("extends past flash"))
+    const overflowWarning = overflow.warnings.find((warning) =>
+      warning.message.includes("extends past flash")
+    );
+    assert.ok(overflowWarning);
+    assert.strictEqual(overflowWarning.suggestedFlashSizeBytes, 4 * 1024 * 1024);
+
+    const pastMax = resolveLayout(
+      [{ name: "huge", type: "data", subtype: "fat", offset: "", size: "129M" }],
+      4 * 1024 * 1024,
+      0x8000,
+      true
+    );
+    const pastMaxWarning = pastMax.warnings.find((warning) =>
+      warning.message.includes("extends past flash")
+    );
+    assert.ok(pastMaxWarning);
+    assert.strictEqual(pastMaxWarning.suggestedFlashSizeBytes, undefined);
+  });
+
+  test("flash size choice maps a layout onto an sdkconfig symbol", () => {
+    const over4 = flashSizeChoiceForBytes(4 * 1024 * 1024 + 1);
+    assert.ok(over4);
+    assert.strictEqual(over4.megabytes, 8);
+    assert.strictEqual(over4.bytes, 8 * 1024 * 1024);
+    assert.strictEqual(over4.symbol, "ESPTOOLPY_FLASHSIZE_8MB");
+
+    const exact4 = flashSizeChoiceForBytes(4 * 1024 * 1024);
+    assert.ok(exact4);
+    assert.strictEqual(exact4.megabytes, 4);
+    assert.strictEqual(exact4.bytes, 4 * 1024 * 1024);
+
+    assert.strictEqual(flashSizeChoiceForBytes(128 * 1024 * 1024 + 1), undefined);
+    assert.strictEqual(
+      flashSizeSetRequest(8),
+      '{"version": 2, "set": { "ESPTOOLPY_FLASHSIZE_8MB": true }}\n'
     );
   });
 

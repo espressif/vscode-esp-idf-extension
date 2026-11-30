@@ -26,6 +26,7 @@ import {
   env,
 } from "vscode";
 import { PartitionEditorMetadata } from "./flashMetadata";
+import { setSdkconfigFlashSize } from "./updateFlashSize";
 import { join } from "path";
 import { ESP } from "../../config";
 import { writeFile } from "fs-extra";
@@ -165,6 +166,22 @@ export class PartitionTableEditorPanel {
           this.writeCSVDataToFile(this.filePath, message.csv);
         }
         break;
+      case "updateFlashSize": {
+        const bytes = Number(message.flashSizeBytes);
+        const workspace = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+        void setSdkconfigFlashSize(workspace.uri, this.extensionPath, bytes).then(
+          (updated) => {
+            if (!updated || PartitionTableEditorPanel.instance !== this) {
+              return;
+            }
+            this.metadata = { ...this.metadata, flashSizeBytes: bytes };
+            this.sendMessageToWebView("flashSizeUpdated", {
+              flashSizeBytes: bytes,
+            });
+          }
+        );
+        break;
+      }
       case "showErrorMessage":
         if (message.error) {
           Logger.errorNotify(

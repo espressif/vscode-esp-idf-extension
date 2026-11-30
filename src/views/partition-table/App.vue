@@ -82,6 +82,7 @@ watch(
             @copy="store.copyCsv"
             @paste="store.requestPaste"
             @toggle-equal-ota="store.setKeepEqualOtaSlots"
+            @update-flash-size="store.updateFlashSize"
           >
             <Row
               v-for="(row, i) in store.rows"
