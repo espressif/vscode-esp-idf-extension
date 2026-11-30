@@ -12,6 +12,8 @@ Partition Table Editor
 
 -   Search for ``partition_table_custom``, select ``Custom Partition Table CSV`` from the ``Partition Table`` dropdown list, and set the filename.
 
+    If you change the filename while the editor is open, close the editor and run ``ESP-IDF: Open Partition Table Editor UI`` again. The open editor saves to the file it opened with.
+
     .. image:: ../../../media/tutorials/partition_table/partition_table_custom.png
 
 -   If the partition table file does not exist, the command creates an empty file. An existing file is loaded only when the first two lines match the format below:
