@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { IconQuestion, IconTrash } from "@iconify-prerendered/vue-codicon";
 
 const APP_SUBTYPES = [
@@ -66,14 +66,30 @@ const emit = defineEmits<{
   (e: "recommended"): void;
 }>();
 
+const customMode = ref(false);
+
+watch(
+  () => props.sType,
+  (type) => {
+    if (type === "app" || type === "data") {
+      customMode.value = false;
+      return;
+    }
+    if (type) {
+      customMode.value = true;
+    }
+  },
+  { immediate: true }
+);
+
 const typeChoice = computed(() => {
   if (props.sType === "app" || props.sType === "data") {
     return props.sType;
   }
-  if (!props.sType) {
-    return "";
+  if (customMode.value) {
+    return "custom";
   }
-  return "custom";
+  return "";
 });
 
 const subtypes = computed(() => {
@@ -292,7 +308,6 @@ function hexOffset(value: number): string {
               type="checkbox"
               :checked="props.sFlag"
               @change="$emit('updateRow', 'flag', ($event.target as HTMLInputElement)?.checked)"
-              style="display: none;"
             />
             <span class="icon" :class="{ 'is-checked': props.sFlag }">
               <span class="check-mark" v-if="props.sFlag">✓</span>
@@ -310,7 +325,6 @@ function hexOffset(value: number): string {
               type="checkbox"
               :checked="props.sReadOnly"
               @change="$emit('updateRow', 'readOnly', ($event.target as HTMLInputElement)?.checked)"
-              style="display: none;"
             />
             <span class="icon" :class="{ 'is-checked': props.sReadOnly }">
               <span class="check-mark" v-if="props.sReadOnly">✓</span>

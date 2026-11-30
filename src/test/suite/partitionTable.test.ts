@@ -710,6 +710,11 @@ suite("PartitionTable Suite", () => {
     const recommended = recommendSize(rows, 0, 4 * 1024 * 1024, 0x8000, true);
     assert.strictEqual(recommended[0].size, "12K");
 
+    const factory = createPresetRows("factory");
+    assert.ok(factory);
+    const factoryNvs = recommendSize(factory, 0, 2 * 1024 * 1024, 0x8000, true);
+    assert.strictEqual(factoryNvs[0].size, "12K");
+
     const zigbee = createPresetRows("zigbee");
     assert.ok(zigbee);
     assert.strictEqual(zigbee.find((row) => row.name === "zb_storage")?.subtype, "nvs");

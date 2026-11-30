@@ -55,9 +55,9 @@ export class PartitionTableEditorPanel {
       PartitionTableEditorPanel.instance.metadata = metadata;
       if (PartitionTableEditorPanel.instance.filePath === filePath) {
         PartitionTableEditorPanel.instance.panel.reveal(column);
-      } else {
-        PartitionTableEditorPanel.instance.filePath = filePath;
+        return;
       }
+      PartitionTableEditorPanel.instance.filePath = filePath;
       PartitionTableEditorPanel.instance.getCSVFrom(filePath).then((csv) => {
         if (!PartitionTableEditorPanel.instance) {
           return;

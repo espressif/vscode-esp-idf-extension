@@ -69,7 +69,9 @@ function segmentStyle(segment: FlashSegmentView, position: number) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-width: max-content;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 6px 4px;
   text-align: center;
 }
@@ -100,6 +102,9 @@ function segmentStyle(segment: FlashSegmentView, position: number) {
 
 .flash-segment-name,
 .flash-segment-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

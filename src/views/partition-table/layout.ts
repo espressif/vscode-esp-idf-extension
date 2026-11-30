@@ -406,19 +406,35 @@ function sizeFits(
 ): boolean {
   const next = rows.map((row) => ({ ...row }));
   const token = formatSizeToken(size);
+  const changed = new Set<number>([index]);
+  let changedFrom = index;
   next[index] = { ...next[index], size: token };
   if (equalOtaSlots) {
     const pair = pairedOtaIndex(rows, index);
     if (pair >= 0) {
       next[pair] = { ...next[pair], size: token };
+      changed.add(pair);
+      changedFrom = Math.min(changedFrom, pair);
     }
   }
+  const original = resolveOffsets(rows, partitionTableOffset);
   const placed = resolveOffsets(next, partitionTableOffset);
-  if (hasOverlap(placed, partitionTableOffset)) {
+  if (hasOverlap(placed, partitionTableOffset, changedFrom)) {
     return false;
   }
-  if (flashSize > 0 && placed.some((part) => part.size > 0 && part.end > flashSize)) {
-    return false;
+  if (flashSize <= 0) {
+    return true;
+  }
+  // A later row that already ends past flash does not block this edit unless
+  // the edit pushes it farther. The changed rows themselves must still fit.
+  for (const part of placed) {
+    if (part.size <= 0 || part.index < changedFrom || part.end <= flashSize) {
+      continue;
+    }
+    const previousEnd = original[part.index]?.end ?? 0;
+    if (changed.has(part.index) || part.end > previousEnd) {
+      return false;
+    }
   }
   return true;
 }
@@ -466,18 +482,27 @@ function largestFittingSize(
   return best;
 }
 
-function hasOverlap(placed: PlacedPartition[], partitionTableOffset: number): boolean {
+function hasOverlap(
+  placed: PlacedPartition[],
+  partitionTableOffset: number,
+  changedFrom: number
+): boolean {
   const base = partitionTableOffset + PARTITION_TABLE_SIZE;
   const sorted = placed
     .filter((part) => part.size > 0)
     .sort((a, b) => a.offset - b.offset || a.index - b.index);
   for (const part of sorted) {
-    if (part.offset < base) {
+    if (part.offset < base && part.index >= changedFrom) {
       return true;
     }
   }
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].offset < sorted[i - 1].end) {
+    const previous = sorted[i - 1];
+    const current = sorted[i];
+    if (current.offset >= previous.end) {
+      continue;
+    }
+    if (previous.index >= changedFrom || current.index >= changedFrom) {
       return true;
     }
   }
