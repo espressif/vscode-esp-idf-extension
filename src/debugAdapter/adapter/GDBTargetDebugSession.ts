@@ -652,6 +652,9 @@ export class GDBTargetDebugSession extends GDBDebugSession {
     response: DebugProtocol.DisconnectResponse,
     _args: DebugProtocol.DisconnectArguments
   ): Promise<void> {
+    // The UART stub can leave GDB blocked on a remote command. JTAG needs
+    // the disconnect and gdb-exit to finish so OpenOCD can release the probe.
+    const stubSession = this.isHaltedOnAttach;
     try {
       if (this.serialPort !== undefined && this.serialPort.isOpen) {
         try {
@@ -670,25 +673,21 @@ export class GDBTargetDebugSession extends GDBDebugSession {
 
       if (this.targetType === "remote") {
         try {
-          if (this.gdb.getAsyncMode() && this.isRunning) {
-            // See #295 - this use of "then" is to try to slightly delay the
-            // call to disconnect. A proper solution that waits for the
-            // interrupt to be successful is needed to avoid future
-            // "Cannot execute this command while the target is running"
-            // errors
-            await raceTimeout(
-              this.gdb
-                .sendCommand("interrupt")
-                .then(() => this.gdb.sendCommand("disconnect")),
-              1500,
-              "Disconnect timed out"
-            );
+          // See #295 - this use of "then" is to try to slightly delay the
+          // call to disconnect. A proper solution that waits for the
+          // interrupt to be successful is needed to avoid future
+          // "Cannot execute this command while the target is running"
+          // errors
+          const disconnecting =
+            this.gdb.getAsyncMode() && this.isRunning
+              ? this.gdb
+                  .sendCommand("interrupt")
+                  .then(() => this.gdb.sendCommand("disconnect"))
+              : this.gdb.sendCommand("disconnect");
+          if (stubSession) {
+            await raceTimeout(disconnecting, 1500, "Disconnect timed out");
           } else {
-            await raceTimeout(
-              this.gdb.sendCommand("disconnect"),
-              1500,
-              "Disconnect timed out"
-            );
+            await disconnecting;
           }
         } catch (err) {
           this.sendEvent(
@@ -703,7 +702,12 @@ export class GDBTargetDebugSession extends GDBDebugSession {
       }
 
       try {
-        await raceTimeout(this.gdb.sendGDBExit(), 1500, "GDB exit timed out");
+        const exiting = this.gdb.sendGDBExit();
+        if (stubSession) {
+          await raceTimeout(exiting, 1500, "GDB exit timed out");
+        } else {
+          await exiting;
+        }
       } catch (err) {
         this.sendEvent(
           new OutputEvent(
@@ -714,7 +718,9 @@ export class GDBTargetDebugSession extends GDBDebugSession {
           )
         );
       } finally {
-        this.gdb.kill();
+        if (stubSession) {
+          this.gdb.kill();
+        }
       }
 
       if (this.killGdbServer) {
