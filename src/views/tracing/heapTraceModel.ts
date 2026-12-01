@@ -182,6 +182,7 @@ export function analyzeHeapTrace(plot: HeapTraceInput): HeapTraceAnalysis {
   const openAllocations = new Map<string, OpenAllocation>();
   const ledgers = new Map<string, ContextLedger>();
   const callerAddresses = new Set<string>();
+  const seenCallStacks = new Set<string>();
   let totalBytes = 0;
   let allocatedBytes = 0;
   let allocationCount = 0;
@@ -197,7 +198,11 @@ export function analyzeHeapTrace(plot: HeapTraceInput): HeapTraceAnalysis {
   ordered.forEach(({ event }) => {
     const callers = callerFrames(event);
     if (callers.length > 0) {
-      analysis.callStacks.push([...callers]);
+      const stackKey = callers.join("\0");
+      if (!seenCallStacks.has(stackKey)) {
+        seenCallStacks.add(stackKey);
+        analysis.callStacks.push([...callers]);
+      }
       callers.forEach((caller) => callerAddresses.add(caller));
     }
 
@@ -472,8 +477,16 @@ function eventKind(
 
 function sameId(
   eventId: string | number | undefined,
-  streamId: string | number
+  streamId: string | number | undefined
 ): boolean {
+  if (
+    eventId === undefined ||
+    streamId === undefined ||
+    eventId === "" ||
+    streamId === ""
+  ) {
+    return false;
+  }
   return eventId === streamId || String(eventId) === String(streamId);
 }
 

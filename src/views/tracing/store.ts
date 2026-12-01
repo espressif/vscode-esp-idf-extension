@@ -29,6 +29,7 @@ import {
   HeapPlotTrace,
   HeapTraceAnalysis,
   HeapTraceEvent,
+  HeapTraceInput,
   HeapTraceSummary,
   TOTAL_SERIES_NAME,
 } from "./heapTraceModel";
@@ -88,6 +89,7 @@ export interface TracingTree {
   count: number;
   size: number;
   child?: TracingTree;
+  children?: TracingTree[];
 }
 
 const EMPTY_SUMMARY: HeapTraceSummary = emptyHeapTraceAnalysis().summary;
@@ -132,7 +134,7 @@ export const useTracingStore = defineStore("tracing", () => {
   const errorMsg: Ref<string> = ref("");
   const dataPlot: Ref<HeapPlotTrace[]> = ref([]);
   const callersAddressTranslationTable: Ref<{}> = ref({});
-  const plotDataReceived: Ref<{ events: HeapTraceEvent[] }> = ref({
+  const plotDataReceived: Ref<HeapTraceInput> = ref({
     events: [],
   });
   const analysis: Ref<HeapTraceAnalysis> = ref(emptyHeapTraceAnalysis());
@@ -155,7 +157,8 @@ export const useTracingStore = defineStore("tracing", () => {
 
   function filterCallStacks(filter: string) {
     const next: string[][] = [];
-    plotDataReceived.value.events.forEach((event) => {
+    const seen = new Set<string>();
+    (plotDataReceived.value.events ?? []).forEach((event) => {
       if (
         !event.callers ||
         !eventMatchesHeapFilter(event, filter, eventIDs.value)
@@ -164,7 +167,11 @@ export const useTracingStore = defineStore("tracing", () => {
       }
       const callers = event.callers.filter((value) => value && value !== "0x0");
       if (callers.length > 0) {
-        next.push(callers);
+        const key = callers.join("\0");
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(callers);
+        }
       }
     });
     callStacks.value = next;
@@ -343,6 +350,110 @@ export const useTracingStore = defineStore("tracing", () => {
     return root;
   }
 
+  function createTreesFromAddressArrays(stacks: string[][]): TracingTree[] {
+    const ids = {
+      alloc:
+        plotDataReceived.value.streams?.heap?.alloc ?? eventIDs.value.alloc,
+      free: plotDataReceived.value.streams?.heap?.free ?? eventIDs.value.free,
+    };
+    const stackTotals = new Map<string, { size: number; count: number }>();
+    (plotDataReceived.value.events ?? []).forEach((evt: HeapTraceEvent) => {
+      if (!evt.callers || !eventMatchesHeapFilter(evt, "allocations", ids)) {
+        return;
+      }
+      const callers = evt.callers.filter((value) => value && value !== "0x0");
+      if (callers.length === 0) {
+        return;
+      }
+      const rawSize =
+        typeof evt.size === "number" ? evt.size : Number(evt.size);
+      const size = Number.isFinite(rawSize) ? rawSize : 0;
+      const forwardKey = callers.join("\0");
+      const forwardEntry = stackTotals.get(forwardKey) ?? { size: 0, count: 0 };
+      forwardEntry.size += size;
+      forwardEntry.count += 1;
+      stackTotals.set(forwardKey, forwardEntry);
+
+      const reversedKey = [...callers].reverse().join("\0");
+      if (reversedKey !== forwardKey) {
+        const reversedEntry = stackTotals.get(reversedKey) ?? {
+          size: 0,
+          count: 0,
+        };
+        reversedEntry.size += size;
+        reversedEntry.count += 1;
+        stackTotals.set(reversedKey, reversedEntry);
+      }
+    });
+
+    interface TrieLevel {
+      nodes: TracingTree[];
+      byAddress: Map<string, { tree: TracingTree; nextLevel: TrieLevel }>;
+    }
+
+    const rootLevel: TrieLevel = { nodes: [], byAddress: new Map() };
+    const seenStacks = new Set<string>();
+    const hasEventTotals = stackTotals.size > 0;
+
+    stacks.forEach((addresses) => {
+      const filteredAddresses = addresses.filter(
+        (value) => value && value !== "0x0"
+      );
+      if (filteredAddresses.length === 0) {
+        return;
+      }
+      const stackKey = filteredAddresses.join("\0");
+      if (seenStacks.has(stackKey)) {
+        return;
+      }
+      seenStacks.add(stackKey);
+
+      const stackStat = stackTotals.get(stackKey);
+      const stackSize = stackStat?.size ?? 0;
+      const stackCount = stackStat?.count ?? 0;
+
+      let currentLevel = rootLevel;
+      let parentTree: TracingTree | undefined;
+
+      filteredAddresses.forEach((add) => {
+        let entry = currentLevel.byAddress.get(add);
+        if (!entry) {
+          const { address, filePath, lineNumber, count, size } = resolveAddress(
+            add
+          );
+          const tree: TracingTree = {
+            name: address,
+            description: `${resolveAbsoluteFilePath(filePath)}:${lineNumber}`,
+            filePath,
+            lineNumber,
+            count: hasEventTotals ? 0 : count,
+            size: hasEventTotals ? 0 : size,
+            child: null,
+            children: [],
+          };
+          currentLevel.nodes.push(tree);
+          if (parentTree) {
+            parentTree.children.push(tree);
+            parentTree.child = parentTree.children[0] ?? null;
+          }
+          entry = {
+            tree,
+            nextLevel: { nodes: [], byAddress: new Map() },
+          };
+          currentLevel.byAddress.set(add, entry);
+        }
+        if (hasEventTotals) {
+          entry.tree.size += stackSize;
+          entry.tree.count += stackCount;
+        }
+        parentTree = entry.tree;
+        currentLevel = entry.nextLevel;
+      });
+    });
+
+    return rootLevel.nodes;
+  }
+
   function refreshPlot() {
     dataPlot.value = buildHeapPlotTraces(analysis.value, {
       total: showTotal.value,
@@ -437,26 +548,47 @@ export const useTracingStore = defineStore("tracing", () => {
   };
 
   function populateGlobalCallStackCountAndSize(value) {
-    callersAddressTranslationTable.value = value;
-    plotDataReceived.value.events.forEach((evt: HeapTraceEvent) => {
-      if (evt.callers) {
-        evt.callers.forEach((callAddr) => {
-          if (!callersAddressTranslationTable.value[callAddr]) {
-            callersAddressTranslationTable.value[callAddr] = {};
-          }
-          const callerAddressPtr =
-            callersAddressTranslationTable.value[callAddr];
-          if (!callerAddressPtr.size) {
-            callersAddressTranslationTable.value[callAddr]["size"] = 0;
-          }
-          if (!callerAddressPtr.count) {
-            callersAddressTranslationTable.value[callAddr]["count"] = 0;
-          }
-
-          callerAddressPtr.size += evt.size;
-          callerAddressPtr.count += 1;
-        });
+    callersAddressTranslationTable.value = value ?? {};
+    Object.values(callersAddressTranslationTable.value).forEach(
+      (entry: { size?: number; count?: number }) => {
+        entry.size = 0;
+        entry.count = 0;
       }
+    );
+    const ids = {
+      alloc:
+        plotDataReceived.value.streams?.heap?.alloc ?? eventIDs.value.alloc,
+      free: plotDataReceived.value.streams?.heap?.free ?? eventIDs.value.free,
+    };
+    (plotDataReceived.value.events ?? []).forEach((evt: HeapTraceEvent) => {
+      if (!evt.callers || !eventMatchesHeapFilter(evt, "allocations", ids)) {
+        return;
+      }
+      const rawSize =
+        typeof evt.size === "number" ? evt.size : Number(evt.size);
+      const size = Number.isFinite(rawSize) ? rawSize : 0;
+      evt.callers.forEach((callAddr) => {
+        if (!callAddr || callAddr === "0x0") {
+          return;
+        }
+        if (!callersAddressTranslationTable.value[callAddr]) {
+          callersAddressTranslationTable.value[callAddr] = {
+            size: 0,
+            count: 0,
+          };
+        }
+        const callerAddressPtr =
+          callersAddressTranslationTable.value[callAddr];
+        if (!callerAddressPtr.size) {
+          callersAddressTranslationTable.value[callAddr]["size"] = 0;
+        }
+        if (!callerAddressPtr.count) {
+          callersAddressTranslationTable.value[callAddr]["count"] = 0;
+        }
+
+        callerAddressPtr.size += size;
+        callerAddressPtr.count += 1;
+      });
     });
   }
 
@@ -521,6 +653,7 @@ export const useTracingStore = defineStore("tracing", () => {
     contextVisibility,
     contexts,
     createTreeFromAddressArray,
+    createTreesFromAddressArrays,
     dataPlot,
     detailRows,
     displayError,

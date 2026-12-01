@@ -382,6 +382,136 @@ suite("Heap trace model", () => {
     assert.strictEqual(store.tracePane, false);
     assert.strictEqual(store.selectedDetailIndex, null);
   });
+
+  test("sums caller sizes and counts only for allocation events", () => {
+    setActivePinia(createPinia());
+    const store = useTracingStore();
+    store.updateModelWithTraceData({
+      trace: {
+        fileName: "heap.svdat",
+        type: TraceType.HeapTrace,
+        idfPath: "/idf",
+        workspacePath: "/ws",
+      },
+    });
+
+    store.showReport();
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: "1", free: "2" }, log: { print: "3" } },
+        events: [
+          {
+            id: 1,
+            ts: 1,
+            addr: "0x1000",
+            size: 24,
+            ctx_name: "main",
+            callers: ["0x400d0000", "0x0"],
+          },
+          {
+            id: 2,
+            ts: 2,
+            addr: "0x1000",
+            ctx_name: "main",
+            callers: ["0x400d0000", "0x400d0004"],
+          },
+          {
+            id: 3,
+            ts: 3,
+            ctx_name: "main",
+            callers: ["0x400d0000"],
+          },
+          {
+            id: 1,
+            ts: 4,
+            addr: "0x2000",
+            ctx_name: "main",
+            callers: ["0x400d0000"],
+          },
+        ],
+      },
+    });
+
+    store.populateGlobalCallStackCountAndSize({
+      "0x400d0000": { funcName: "app_main" },
+      "0x400d0004": { funcName: "free_helper" },
+    });
+
+    const table = store.callersAddressTranslationTable as Record<
+      string,
+      { size?: number; count?: number }
+    >;
+    assert.strictEqual(table["0x400d0000"].size, 24);
+    assert.strictEqual(table["0x400d0000"].count, 2);
+    assert.strictEqual(table["0x400d0004"].size, 0);
+    assert.strictEqual(table["0x400d0004"].count, 0);
+    assert.strictEqual(table["0x0"], undefined);
+    assert.deepStrictEqual(store.callStacks, [
+      ["0x400d0000"],
+      ["0x400d0000", "0x400d0004"],
+    ]);
+
+    store.filterCallStacks("allocations");
+    assert.deepStrictEqual(store.callStacks, [["0x400d0000"]]);
+  });
+
+  test("merges shared parent call-stack frames into one tree with child branches", () => {
+    setActivePinia(createPinia());
+    const store = useTracingStore();
+    store.updateModelWithTraceData({
+      trace: {
+        fileName: "heap.svdat",
+        type: TraceType.HeapTrace,
+        idfPath: "/idf",
+        workspacePath: "/ws",
+      },
+    });
+
+    store.showReport();
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: ALLOC, free: FREE } },
+        events: [
+          {
+            id: ALLOC,
+            ts: 1,
+            addr: "0x1000",
+            size: 15972,
+            ctx_name: "main",
+            callers: ["0x400d0000", "0x400d0010"],
+          },
+          {
+            id: ALLOC,
+            ts: 2,
+            addr: "0x2000",
+            size: 834,
+            ctx_name: "main",
+            callers: ["0x400d0000", "0x400d0020"],
+          },
+        ],
+      },
+    });
+    store.populateGlobalCallStackCountAndSize({
+      "0x400d0000": { funcName: "esp_sys_event_generate" },
+      "0x400d0010": { funcName: "esp_mprot_set_prot" },
+      "0x400d0020": { funcName: "esp_sys_event_list" },
+    });
+
+    const trees = store.createTreesFromAddressArrays(store.callStacks);
+    assert.strictEqual(trees.length, 1);
+    assert.strictEqual(trees[0].name, "esp_sys_event_generate");
+    assert.strictEqual(trees[0].size, 16806);
+    assert.strictEqual(trees[0].count, 2);
+    assert.strictEqual(trees[0].children?.length, 2);
+    assert.strictEqual(trees[0].children?.[0].name, "esp_mprot_set_prot");
+    assert.strictEqual(trees[0].children?.[0].size, 15972);
+    assert.strictEqual(trees[0].children?.[0].count, 1);
+    assert.strictEqual(trees[0].children?.[1].name, "esp_sys_event_list");
+    assert.strictEqual(trees[0].children?.[1].size, 834);
+    assert.strictEqual(trees[0].children?.[1].count, 1);
+  });
 });
 
 function detailRow(overrides: Partial<HeapDetailRow>): HeapDetailRow {
