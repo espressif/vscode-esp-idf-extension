@@ -512,6 +512,35 @@ suite("Heap trace model", () => {
     assert.strictEqual(trees[0].children?.[1].size, 834);
     assert.strictEqual(trees[0].children?.[1].count, 1);
   });
+
+  test("keeps calculation error visible until dismissed or a report succeeds", () => {
+    setActivePinia(createPinia());
+    const store = useTracingStore();
+    store.updateModelWithTraceData({
+      trace: {
+        fileName: "heap.svdat",
+        type: TraceType.HeapTrace,
+        idfPath: "/idf",
+        workspacePath: "/ws",
+      },
+    });
+
+    store.showReport();
+    store.calculateFailed({ error: "sysviewtrace_proc.py failed" });
+    assert.strictEqual(store.errorMsg, "sysviewtrace_proc.py failed");
+
+    store.isCalculating = true;
+    store.plotData({
+      plot: {
+        version: "1.0",
+        streams: { heap: { alloc: ALLOC, free: FREE } },
+        events: [
+          { id: ALLOC, ts: 1, addr: "0x1000", size: 16, ctx_name: "main" },
+        ],
+      },
+    });
+    assert.strictEqual(store.errorMsg, "");
+  });
 });
 
 function detailRow(overrides: Partial<HeapDetailRow>): HeapDetailRow {

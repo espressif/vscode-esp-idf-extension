@@ -260,17 +260,7 @@ export const useTracingStore = defineStore("tracing", () => {
     }
   }
 
-  let errorTimer: ReturnType<typeof setTimeout> | undefined;
-
   function displayError(err: string) {
-    if (errorTimer !== undefined) {
-      clearTimeout(errorTimer);
-    }
-    errorTimer = setTimeout(() => {
-      errorTimer = undefined;
-      errorMsg.value = "";
-    }, 5000);
-    errorTimer.unref?.();
     errorMsg.value = err;
   }
 
@@ -519,6 +509,7 @@ export const useTracingStore = defineStore("tracing", () => {
       pathInfo.value.workspacePath = trace.workspacePath;
 
       resetHeapReport();
+      errorMsg.value = "";
       isCalculating.value = false;
       log.value = "";
       heap.value = false;
@@ -533,6 +524,7 @@ export const useTracingStore = defineStore("tracing", () => {
       return;
     }
     isCalculating.value = false;
+    errorMsg.value = "";
     if (value && value.log) {
       log.value = value.log;
       return;
@@ -610,6 +602,7 @@ export const useTracingStore = defineStore("tracing", () => {
     }
 
     resetHeapReport();
+    errorMsg.value = "";
     plotDataReceived.value = value.plot;
     analysis.value = nextAnalysis;
     summary.value = nextAnalysis.summary;
