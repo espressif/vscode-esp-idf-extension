@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Ref, computed, ref } from "vue";
-import { useTracingStore } from "../store";
+import { TracingTree, useTracingStore } from "../store";
 import {
   IconHistory,
   IconSearch,
@@ -13,7 +13,9 @@ const props = defineProps<{
   cache: Object;
 }>();
 
-const itemRefs: Ref<any[]> = ref([]);
+const callRefs = ref<
+  Array<{ collapseAndExpandAll?: (isExpand: boolean) => void }>
+>([]);
 
 const store = useTracingStore();
 
@@ -27,30 +29,43 @@ const sort: Ref<{ by: string; order: number }> = ref({
   order: 0,
 });
 
-const callStack = computed(() => {
-  return props.callstack
-    .filter((calls) => {
-      if (filter.value.functionName && filter.value.functionName !== "") {
-        return (
-          fetchFunctionNameForAddr(calls[0])
-            .toLowerCase()
-            .match(filter.value.functionName.toLowerCase()) ||
-          fetchFilePathForAddr(calls[0])
-            .toLowerCase()
-            .match(filter.value.functionName.toLowerCase())
-        );
-      }
+function sortTreeNodes(nodes: TracingTree[]): TracingTree[] {
+  const sorted = [...nodes].map((node) => ({
+    ...node,
+    children: node.children ? sortTreeNodes(node.children) : [],
+  }));
+  sorted.forEach((node) => {
+    node.child = node.children?.[0] ?? node.child ?? null;
+  });
+  if (sort.value.by !== "" && sort.value.order !== 0) {
+    const key = sort.value.by as "size" | "count";
+    const order = sort.value.order;
+    sorted.sort((left, right) =>
+      order === -1 ? left[key] - right[key] : right[key] - left[key]
+    );
+  }
+  return sorted;
+}
+
+const callTrees = computed<TracingTree[]>(() => {
+  const query = filter.value.functionName?.trim().toLowerCase() ?? "";
+  const filtered = props.callstack.filter((calls: string[]) => {
+    if (!query) {
       return true;
-    })
-    .sort((a, b) => {
-      if (sort.value.by !== "" && sort.value.order !== 0) {
-        return sortBy(a[0], b[0]);
-      }
-      return 0;
-    });
+    }
+    return calls.some(
+      (addr) =>
+        fetchFunctionNameForAddr(addr).toLowerCase().includes(query) ||
+        fetchFilePathForAddr(addr).toLowerCase().includes(query)
+    );
+  });
+  return sortTreeNodes(store.createTreesFromAddressArrays(filtered));
 });
 
 const totalMemory = computed(() => {
+  if (store.summary.totalBytes > 0) {
+    return store.summary.totalBytes;
+  }
   let total = 0;
   Object.keys(props.cache).forEach((addr) => {
     total += props.cache[addr].size ? props.cache[addr].size : 0;
@@ -61,9 +76,6 @@ const totalMemory = computed(() => {
 function sortData(columnName) {
   sort.value.by = columnName;
   sort.value.order = sort.value.order === 0 ? 1 : -sort.value.order;
-}
-function createTreeFromAddressArray(addr: string[]): any {
-  return store.createTreeFromAddressArray(addr);
 }
 function fetchFunctionNameForAddr(addr: string): string {
   return props.cache[addr]
@@ -84,26 +96,12 @@ function reverseCallStack() {
     calls.reverse();
   });
 }
-function sortBy(a, b) {
-  const key = sort.value.by;
-  const sortOrder = sort.value.order;
-  if (sortOrder === -1) {
-    return props.cache[a][key] - props.cache[b][key];
-  } else if (sortOrder === 1) {
-    return props.cache[b][key] - props.cache[a][key];
-  }
-  return 0;
-}
 function collapseOrExpandCalls() {
-  if (itemRefs && itemRefs.value && itemRefs.value.length > 0) {
-    itemRefs.value.forEach((calls) => {
-      calls.children[0].__vueParentComponent.exposed["collapseAndExpandAll"] &&
-        calls.children[0].__vueParentComponent.exposed["collapseAndExpandAll"](
-          !isExpanded.value
-        );
-    });
-  }
-  isExpanded.value = !isExpanded.value;
+  const nextExpanded = !isExpanded.value;
+  callRefs.value.forEach((callComponent) => {
+    callComponent?.collapseAndExpandAll?.(nextExpanded);
+  });
+  isExpanded.value = nextExpanded;
 }
 </script>
 
@@ -120,7 +118,7 @@ function collapseOrExpandCalls() {
             <option value="allocations">Allocations</option>
             <option value="free">Free</option>
             <option value="irq-all">IRQ All</option>
-            <option value="irq-allocationa">IRQ Allocations</option>
+            <option value="irq-allocations">IRQ Allocations</option>
             <option value="irq-free">IRQ Free</option>
           </select>
         </div>
@@ -177,20 +175,15 @@ function collapseOrExpandCalls() {
       <div class="column">Function Name</div>
     </div>
     <div class="scroll-container">
-      <div v-for="(calls, index) in callStack" :key="index" ref="itemRefs">
+      <div v-for="(tree, index) in callTrees" :key="index">
         <calls
-          ref="callRef"
-          v-bind:tree="createTreeFromAddressArray(calls)"
+          ref="callRefs"
+          v-bind:tree="tree"
           :index="index"
           :space="1"
           :total="totalMemory"
         ></calls>
       </div>
-    </div>
-    <div class="columns foot">
-      <div class="column is-2">Bytes Used Total</div>
-      <div class="column is-2">Count Total</div>
-      <div class="column">Totals</div>
     </div>
   </div>
 </template>
