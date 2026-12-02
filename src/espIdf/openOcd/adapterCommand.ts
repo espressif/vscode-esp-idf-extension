@@ -58,6 +58,8 @@ interface AdapterCommandTestHooks {
 
 interface OpenOcdServerControl {
   isRunning(): boolean;
+  isStarting?(): boolean;
+  waitForStart?(): Promise<void>;
   stop(): void;
   start?(): Promise<void>;
   once?(event: "close", listener: () => void): unknown;
@@ -140,6 +142,11 @@ export async function runOpenOcdAdapterCommand(
   const openOcdServer = testHooks?.openOcdServer || OpenOCDManager.init();
   if (selected.action === "select") {
     let stoppedServer = false;
+    if (openOcdServer.isStarting?.()) {
+      openOcdServer.stop();
+      stoppedServer = true;
+    }
+    await openOcdServer.waitForStart?.();
     if (openOcdServer.isRunning()) {
       const stopped = await stopOpenOcdServer(openOcdServer);
       if (!stopped) {
@@ -150,10 +157,12 @@ export async function runOpenOcdAdapterCommand(
         );
         return;
       }
+      stoppedServer = true;
+    }
+    if (stoppedServer) {
       Logger.infoNotify(
         l10n.t("OpenOCD server stopped to scan for connected boards.")
       );
-      stoppedServer = true;
     }
     const selectConnectedBoard =
       testHooks?.selectConnectedBoard || selectOpenOcdConfigFiles;
@@ -197,7 +206,7 @@ export async function runOpenOcdAdapterCommand(
   );
 
   let stoppedOpenOcd = false;
-  if (openOcdServer.isRunning()) {
+  if (openOcdServer.isRunning() || openOcdServer.isStarting?.()) {
     openOcdServer.stop();
     stoppedOpenOcd = true;
   }
