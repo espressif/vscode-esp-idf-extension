@@ -396,6 +396,9 @@ export class CDTDebugConfigurationProvider
         }
         throw error;
       }
+      if (!openOCDManager.isRunning()) {
+        return undefined;
+      }
     }
     return debugConfiguration;
   }

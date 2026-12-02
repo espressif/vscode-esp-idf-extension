@@ -506,14 +506,19 @@ suite("OpenOCD adapter binding", () => {
         items: AdapterCommandQuickPickItem[]
       ) => AdapterCommandQuickPickItem | undefined,
       serverRunning = false,
-      options: { boardApplied?: boolean; infoChoice?: string } = {}
+      options: {
+        boardApplied?: boolean;
+        infoChoice?: string;
+        serverStarting?: boolean;
+      } = {}
     ) {
       const seen: {
         items: AdapterCommandQuickPickItem[];
         placeHolder?: string;
         info?: { message: string; items: string[] };
       } = { items: [] };
-      const calls: ("select" | "stop" | "start")[] = [];
+      const calls: ("select" | "stop" | "start" | "wait")[] = [];
+      let serverStarting = !!options.serverStarting;
       setAdapterCommandTestHooks({
         showQuickPick: async (items, quickPickOptions) => {
           seen.items = items;
@@ -532,10 +537,19 @@ suite("OpenOCD adapter binding", () => {
           isRunning: () => serverRunning,
           stop: () => {
             calls.push("stop");
+            serverStarting = false;
           },
           start: async () => {
             calls.push("start");
           },
+          ...(options.serverStarting
+            ? {
+                isStarting: () => serverStarting,
+                waitForStart: async () => {
+                  calls.push("wait");
+                },
+              }
+            : {}),
         },
       });
       return {
@@ -662,6 +676,38 @@ suite("OpenOCD adapter binding", () => {
       assert.strictEqual(notRunning.seen.info, undefined);
     });
 
+    test("select cancels an OpenOCD start in flight and waits for it before scanning", async () => {
+      setIdfConfigurationSource(createFakeIdfSource({}));
+      const { calls, seen } = stubQuickPick(
+        (items) => items.find((i) => i.action === "select"),
+        false,
+        { serverStarting: true }
+      );
+
+      await runOpenOcdAdapterCommand(fakeWorkspaceFolder);
+
+      assert.deepStrictEqual(calls, ["stop", "wait", "select"]);
+      assert.strictEqual(seen.info, undefined);
+    });
+
+    test("select offers to start OpenOCD again when the board list is dismissed after cancelling a start", async () => {
+      setIdfConfigurationSource(createFakeIdfSource({}));
+      const { calls, seen } = stubQuickPick(
+        (items) => items.find((i) => i.action === "select"),
+        false,
+        {
+          serverStarting: true,
+          boardApplied: false,
+          infoChoice: "Start OpenOCD",
+        }
+      );
+
+      await runOpenOcdAdapterCommand(fakeWorkspaceFolder);
+
+      assert.deepStrictEqual(calls, ["stop", "wait", "select", "start"]);
+      assert.deepStrictEqual(seen.info?.items, ["Start OpenOCD"]);
+    });
+
     test("select waits for the OpenOCD process to close before scanning", async () => {
       setIdfConfigurationSource(createFakeIdfSource({}));
       const calls: string[] = [];
@@ -758,6 +804,24 @@ suite("OpenOCD adapter binding", () => {
       const { stopCalls } = stubQuickPick(
         (items) => items.find((i) => i.action === "clear"),
         true
+      );
+
+      await runOpenOcdAdapterCommand(fakeWorkspaceFolder);
+
+      assert.strictEqual(stopCalls(), 1);
+      assert.strictEqual(
+        getStoredAdapterSerial(fakeWorkspaceFolder.uri),
+        undefined
+      );
+    });
+
+    test("clear cancels an OpenOCD start in flight", async () => {
+      storeAdapterSerial(fakeWorkspaceFolder.uri, "AA:BB");
+      setIdfConfigurationSource(createFakeIdfSource({}));
+      const { stopCalls } = stubQuickPick(
+        (items) => items.find((i) => i.action === "clear"),
+        false,
+        { serverStarting: true }
       );
 
       await runOpenOcdAdapterCommand(fakeWorkspaceFolder);
