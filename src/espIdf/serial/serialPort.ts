@@ -123,7 +123,7 @@ async function runSpawn(
 }
 
 function isChipIdRequestEnabled(
-  workspaceFolder: Uri,
+  workspaceFolder: Uri | undefined,
   skipEsptoolCall: boolean
 ): boolean {
   if (skipEsptoolCall) {
@@ -428,7 +428,7 @@ export class SerialPort {
   }
 
   public async getListArray(
-    workspaceFolder: Uri,
+    workspaceFolder: Uri | undefined,
     skipEsptoolCall: boolean = false
   ) {
     return await this.list(workspaceFolder, skipEsptoolCall);
@@ -453,7 +453,7 @@ export class SerialPort {
   }
 
   private async list(
-    workspaceFolder: Uri,
+    workspaceFolder: Uri | undefined,
     skipEsptoolCall: boolean
   ): Promise<SerialPortDetails[]> {
     const listOfSerialPorts = listSerialPortsForTests

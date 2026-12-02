@@ -45,12 +45,9 @@ export interface INewProjectArgs {
 
 export async function loadSerialPorts(workspaceFolder?: WorkspaceFolder) {
   const serialPortList: Array<string> = ["detect"];
-  if (!workspaceFolder) {
-    return serialPortList;
-  }
   try {
     const serialPortListDetails = await SerialPort.shared().getListArray(
-      workspaceFolder.uri,
+      workspaceFolder?.uri,
       true
     );
     serialPortList.push(...serialPortListDetails.map((p) => p.comName));

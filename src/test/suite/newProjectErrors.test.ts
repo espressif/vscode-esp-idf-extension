@@ -139,6 +139,23 @@ suite("new project command errors", () => {
         "COM3",
       ]);
     });
+
+    test("lists the available ports when no workspace folder is open", async () => {
+      setSerialPortModuleTestHooks({
+        listSerialPorts: async () => [
+          { path: "COM3", manufacturer: "Silicon Labs" },
+        ],
+      });
+      assert.deepStrictEqual(await loadSerialPorts(undefined), [
+        "detect",
+        "COM3",
+      ]);
+    });
+
+    test("keeps the detect option when no workspace folder is open and no serial ports are available", async () => {
+      setSerialPortModuleTestHooks({ listSerialPorts: async () => [] });
+      assert.deepStrictEqual(await loadSerialPorts(undefined), ["detect"]);
+    });
   });
 
   suite("known error factories", () => {
