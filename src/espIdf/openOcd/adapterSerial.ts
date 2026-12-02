@@ -70,6 +70,7 @@ export function storeAdapterSerial(
         adapterSerialKey(workspaceFolder),
         serialNumber
       );
+      ESP.ProjectConfiguration.store.clear(OPENOCD_ADAPTER_SERIAL_KEY);
       Logger.info(
         `Stored OpenOCD USB adapter serial number: ${serialNumber} for workspace ${workspaceFolder.fsPath}`
       );
@@ -130,6 +131,7 @@ export function clearAdapterSerial(
   try {
     if (ESP.ProjectConfiguration.store) {
       ESP.ProjectConfiguration.store.clear(adapterSerialKey(workspaceFolder));
+      ESP.ProjectConfiguration.store.clear(OPENOCD_ADAPTER_SERIAL_KEY);
       Logger.info(
         `Cleared OpenOCD USB adapter serial number for workspace ${workspaceFolder.fsPath}`
       );
