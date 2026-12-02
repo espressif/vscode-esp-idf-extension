@@ -100,6 +100,7 @@ export class OpenOCDManager extends EventEmitter {
   private stdoutAccumulator: string = "";
   private stderrAccumulator: string = "";
   private starting: Promise<void> | undefined;
+  private startCancelled: boolean = false;
 
   private constructor() {
     super();
@@ -147,15 +148,20 @@ export class OpenOCDManager extends EventEmitter {
 
   public async commandHandler() {
     const openOCDCommandSelectionPick = [];
-    if (!OpenOCDManager.instance.isRunning()) {
-      openOCDCommandSelectionPick.push({
-        label: "Start OpenOCD",
-        description: "",
-      });
-    } else {
+    if (OpenOCDManager.instance.isRunning()) {
       openOCDCommandSelectionPick.push({
         label: "Stop OpenOCD",
         description: "Running",
+      });
+    } else if (OpenOCDManager.instance.isStarting()) {
+      openOCDCommandSelectionPick.push({
+        label: "Stop OpenOCD",
+        description: "Starting",
+      });
+    } else {
+      openOCDCommandSelectionPick.push({
+        label: "Start OpenOCD",
+        description: "",
       });
     }
     const pick = await vscode.window.showQuickPick(openOCDCommandSelectionPick);
@@ -199,12 +205,29 @@ export class OpenOCDManager extends EventEmitter {
       return;
     }
     if (this.starting) {
-      return this.starting;
+      if (!this.startCancelled) {
+        return this.starting;
+      }
+      await this.waitForStart();
+      return this.start(options);
     }
+    this.startCancelled = false;
     this.starting = this.launch(options).finally(() => {
       this.starting = undefined;
     });
     return this.starting;
+  }
+
+  public isStarting(): boolean {
+    return this.starting !== undefined && !this.startCancelled;
+  }
+
+  public async waitForStart(): Promise<void> {
+    try {
+      await this.starting;
+    } catch (_error) {
+      return;
+    }
   }
 
   private async launch(options?: { launchedByDebug?: boolean }) {
@@ -228,12 +251,18 @@ export class OpenOCDManager extends EventEmitter {
     let storedSerial = getStoredAdapterSerial(this.workspace);
     let adapterLocation = modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"];
     let locationToStore: string | undefined;
-    if (useDetectConfigSerial && storedSerial) {
-      const binding = await resolveAdapterBindingForLaunch(
-        this.workspace,
-        { serial: storedSerial, location: adapterLocation },
-        { openOCDVersion: versionString }
-      );
+    const binding =
+      useDetectConfigSerial && storedSerial
+        ? await resolveAdapterBindingForLaunch(
+            this.workspace,
+            { serial: storedSerial, location: adapterLocation },
+            { openOCDVersion: versionString }
+          )
+        : undefined;
+    if (this.startCancelled) {
+      return;
+    }
+    if (binding) {
       if (binding.stale) {
         if (!hasLaunchArgs) {
           void handleError(
@@ -430,6 +459,11 @@ export class OpenOCDManager extends EventEmitter {
       this.startFailureNotified = false;
       this.resetProcessOutput();
       const endMsg = "[Stopped] : OpenOCD Server";
+      OutputChannel.appendLine(endMsg, "OpenOCD");
+      Logger.info(endMsg);
+    } else if (this.starting && !this.startCancelled) {
+      this.startCancelled = true;
+      const endMsg = "[Stopped] : OpenOCD Server start cancelled";
       OutputChannel.appendLine(endMsg, "OpenOCD");
       Logger.info(endMsg);
     }

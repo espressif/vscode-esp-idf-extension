@@ -16,11 +16,18 @@
  */
 
 import * as assert from "assert";
+import * as childProcess from "child_process";
+import { EventEmitter } from "events";
 import { mkdtemp, readFile, readJson, remove, writeJson } from "fs-extra";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import * as vscode from "vscode";
+import {
+  commandDictionary,
+  initCommandDictionary,
+} from "../../cmdTreeView/cmdStore";
 import { Logger } from "../../common/logger";
+import { ExtensionConfigStore } from "../../common/store";
 import { ESP } from "../../config";
 import {
   resetIdfConfigurationSource,
@@ -48,6 +55,8 @@ import {
   DetectConnectedBoardsOptions,
   DetectConnectedBoardsResult,
 } from "../../espIdf/openOcd/detectConnectedBoards";
+import { OpenOCDManager } from "../../espIdf/openOcd/openOcdManager";
+import * as openOcdValidation from "../../espIdf/openOcd/validation";
 import { ProjectConfigStore } from "../../project-conf/store";
 import { createMockMemento } from "../mockUtils";
 
@@ -820,6 +829,151 @@ suite("OpenOCD adapter binding", () => {
         undefined
       );
       assert.deepStrictEqual(source.writes, []);
+    });
+  });
+
+  suite("OpenOCDManager start", () => {
+    const pinnedSerial = "AA:BB:CC:DD:EE:FF";
+    let manager: OpenOCDManager;
+    let workspaceUri: vscode.Uri;
+    let spawnCalls: number;
+    let scanStarted: Promise<void>;
+    let restore: (() => void)[] = [];
+    let releaseScan: () => void = () => undefined;
+
+    function patch<T extends object, K extends keyof T>(
+      target: T,
+      key: K,
+      value: T[K]
+    ) {
+      const original = target[key];
+      target[key] = value;
+      restore.push(() => {
+        target[key] = original;
+      });
+    }
+
+    suiteSetup(() => {
+      if (!commandDictionary) {
+        ESP.GlobalConfiguration.store = ExtensionConfigStore.init({
+          globalState: createMockMemento(),
+          workspaceState: createMockMemento(),
+        } as vscode.ExtensionContext);
+        initCommandDictionary();
+      }
+      manager = OpenOCDManager.init();
+    });
+
+    setup(() => {
+      restore = [];
+      spawnCalls = 0;
+      workspaceUri = vscode.workspace.workspaceFolders![0].uri;
+      manager.configureServer({ workspace: workspaceUri });
+      setIdfConfigurationSource(
+        createFakeIdfSource({
+          "idf.openOcdLaunchArgs": [],
+          "idf.openOcdConfigs": ["board/esp32s3-builtin.cfg"],
+          "idf.openOcdDebugLevel": 2,
+        })
+      );
+      storeAdapterSerial(workspaceUri, pinnedSerial);
+
+      patch(OpenOCDManager, "getOpenOcdPath", async () => "openocd");
+      patch(manager, "version", async () => "v0.12.0-esp32-20260703");
+      patch(
+        openOcdValidation,
+        "validateOpenOcdStartPrerequisites",
+        async (workspace) => workspace as vscode.Uri
+      );
+      patch(childProcess, "spawn", ((() => {
+        spawnCalls++;
+        const child = new EventEmitter() as any;
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.killed = false;
+        child.kill = () => {
+          child.killed = true;
+          return true;
+        };
+        return child;
+      }) as unknown) as typeof childProcess.spawn);
+
+      let signalScanStarted: () => void;
+      scanStarted = new Promise<void>((resolve) => {
+        signalScanStarted = resolve;
+      });
+      const scanReleased = new Promise<void>((resolve) => {
+        releaseScan = resolve;
+      });
+      setAdapterBindingTestHooks({
+        detectConnectedBoards: async () => {
+          signalScanStarted();
+          await scanReleased;
+          return {
+            boards: [board({ serial_number: pinnedSerial, location: "" })],
+          };
+        },
+      });
+    });
+
+    teardown(() => {
+      releaseScan();
+      manager.stop();
+      clearAdapterSerial(workspaceUri);
+      restore.reverse().forEach((undo) => undo());
+    });
+
+    test("spawns OpenOCD once the board scan finishes", async () => {
+      const started = manager.start();
+      await scanStarted;
+      assert.strictEqual(manager.isStarting(), true);
+      assert.strictEqual(manager.isRunning(), false);
+
+      releaseScan();
+      await started;
+
+      assert.strictEqual(spawnCalls, 1);
+      assert.strictEqual(manager.isRunning(), true);
+      assert.strictEqual(manager.isStarting(), false);
+    });
+
+    test("stop during the board scan keeps OpenOCD from spawning", async () => {
+      const started = manager.start();
+      await scanStarted;
+
+      manager.stop();
+      assert.strictEqual(manager.isStarting(), false);
+      releaseScan();
+      await started;
+
+      assert.strictEqual(spawnCalls, 0);
+      assert.strictEqual(manager.isRunning(), false);
+    });
+
+    test("waitForStart settles after a cancelled start without a server", async () => {
+      void manager.start();
+      await scanStarted;
+
+      manager.stop();
+      const settled = manager.waitForStart();
+      releaseScan();
+      await settled;
+
+      assert.strictEqual(spawnCalls, 0);
+      assert.strictEqual(manager.isRunning(), false);
+    });
+
+    test("start after a cancelled start launches OpenOCD again", async () => {
+      const cancelled = manager.start();
+      await scanStarted;
+      manager.stop();
+
+      const restarted = manager.start();
+      releaseScan();
+      await Promise.all([cancelled, restarted]);
+
+      assert.strictEqual(spawnCalls, 1);
+      assert.strictEqual(manager.isRunning(), true);
     });
   });
 });
