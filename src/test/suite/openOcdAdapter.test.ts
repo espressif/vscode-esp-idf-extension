@@ -249,6 +249,51 @@ suite("OpenOCD adapter binding", () => {
         "CC:CC:CC:CC:CC:CC"
       );
     });
+
+    test("store and clear drop a serial stored before folder scoping", () => {
+      ESP.ProjectConfiguration.store.set(
+        "openocd.usbAdapterSerial",
+        "CC:CC:CC:CC:CC:CC"
+      );
+      storeAdapterSerial(fakeWorkspaceFolder.uri, "DD:DD:DD:DD:DD:DD");
+      clearAdapterSerial(fakeWorkspaceFolder.uri);
+      assert.strictEqual(
+        ESP.ProjectConfiguration.store.get<string>("openocd.usbAdapterSerial"),
+        undefined
+      );
+      assert.strictEqual(
+        getStoredAdapterSerial(fakeWorkspaceFolder.uri),
+        undefined
+      );
+    });
+
+    test("clear without a prior read drops a serial stored before folder scoping", () => {
+      ESP.ProjectConfiguration.store.set(
+        "openocd.usbAdapterSerial",
+        "CC:CC:CC:CC:CC:CC"
+      );
+      clearAdapterSerial(fakeWorkspaceFolder.uri);
+      assert.strictEqual(
+        getStoredAdapterSerial(fakeWorkspaceFolder.uri),
+        undefined
+      );
+    });
+
+    test("another folder does not inherit a serial stored before folder scoping after a store", () => {
+      ESP.ProjectConfiguration.store.set(
+        "openocd.usbAdapterSerial",
+        "CC:CC:CC:CC:CC:CC"
+      );
+      storeAdapterSerial(fakeWorkspaceFolder.uri, "DD:DD:DD:DD:DD:DD");
+      assert.strictEqual(
+        getStoredAdapterSerial(vscode.Uri.file("/test/other-workspace")),
+        undefined
+      );
+      assert.strictEqual(
+        getStoredAdapterSerial(fakeWorkspaceFolder.uri),
+        "DD:DD:DD:DD:DD:DD"
+      );
+    });
   });
 
   suite("resolveAdapterBindingForLaunch", () => {
