@@ -25,6 +25,8 @@ import { Logger } from "../../common/logger";
 import { OutputChannel } from "../../common/outputChannel";
 import { handleError } from "../../common/error/handler";
 import {
+  openOcdAdapterNotConnected,
+  openOcdAdapterSerialNotFound,
   openOcdProcessExited,
   openOcdStartFailed,
 } from "../../common/error/knownError";
@@ -42,7 +44,13 @@ import {
   getStoredAdapterSerial,
   supportsAdapterUsbLocationCommand,
   supportsSerialFromDetectConfig,
+  outputIndicatesAdapterSerialNotFound,
 } from "./adapterSerial";
+import {
+  resolveAdapterBindingForLaunch,
+  storeAdapterLocation,
+} from "./adapterBinding";
+import { buildOpenOcdLaunch } from "./openOcdArgs";
 import { getCurrentIdfConfiguration } from "../../configuration/env";
 import { validateOpenOcdStartPrerequisites, requireOpenOcdWorkspace } from "./validation";
 import { ensureOpenOcdServerRunning } from "./openOcdLaunch";
@@ -91,6 +99,8 @@ export class OpenOCDManager extends EventEmitter {
   private startFailureNotified: boolean = false;
   private stdoutAccumulator: string = "";
   private stderrAccumulator: string = "";
+  private starting: Promise<void> | undefined;
+  private startCancelled: boolean = false;
 
   private constructor() {
     super();
@@ -138,15 +148,20 @@ export class OpenOCDManager extends EventEmitter {
 
   public async commandHandler() {
     const openOCDCommandSelectionPick = [];
-    if (!OpenOCDManager.instance.isRunning()) {
-      openOCDCommandSelectionPick.push({
-        label: "Start OpenOCD",
-        description: "",
-      });
-    } else {
+    if (OpenOCDManager.instance.isRunning()) {
       openOCDCommandSelectionPick.push({
         label: "Stop OpenOCD",
         description: "Running",
+      });
+    } else if (OpenOCDManager.instance.isStarting()) {
+      openOCDCommandSelectionPick.push({
+        label: "Stop OpenOCD",
+        description: "Starting",
+      });
+    } else {
+      openOCDCommandSelectionPick.push({
+        label: "Start OpenOCD",
+        description: "",
       });
     }
     const pick = await vscode.window.showQuickPick(openOCDCommandSelectionPick);
@@ -189,6 +204,33 @@ export class OpenOCDManager extends EventEmitter {
     if (this.isRunning()) {
       return;
     }
+    if (this.starting) {
+      if (!this.startCancelled) {
+        return this.starting;
+      }
+      await this.waitForStart();
+      return this.start(options);
+    }
+    this.startCancelled = false;
+    this.starting = this.launch(options).finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  public isStarting(): boolean {
+    return this.starting !== undefined && !this.startCancelled;
+  }
+
+  public async waitForStart(): Promise<void> {
+    try {
+      await this.starting;
+    } catch (_error) {
+      return;
+    }
+  }
+
+  private async launch(options?: { launchedByDebug?: boolean }) {
     this.startFailureNotified = false;
     this.resetProcessOutput();
     const modifiedEnv = getCurrentIdfConfiguration();
@@ -200,79 +242,56 @@ export class OpenOCDManager extends EventEmitter {
     const versionString = await this.version(true);
     const useLocationCommand = supportsAdapterUsbLocationCommand(versionString);
     const useDetectConfigSerial = supportsSerialFromDetectConfig(versionString);
-    const adapterLocation = modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"];
-    if (useLocationCommand && adapterLocation) {
-      delete modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"];
-    }
-
-    const openOcdArgs: string[] = [];
     const openOcdLaunchArgs = readParameter(
       "idf.openOcdLaunchArgs",
       this.workspace
     ) as string[];
-
-    const storedSerial = getStoredAdapterSerial(this.workspace);
-    const needsSerialDiscovery = !storedSerial && !useDetectConfigSerial;
-
-    if (openOcdLaunchArgs && openOcdLaunchArgs.length > 0) {
-      openOcdArgs.push(...openOcdLaunchArgs);
-
-      // If no adapter serial is stored yet, ensure OpenOCD runs at least at -d2
-      // so the usb-jtag serial line is printed and can be parsed.
-      if (
-        needsSerialDiscovery &&
-        !openOcdArgs.some((a) => typeof a === "string" && a.match(/^-d-?\d+$/))
-      ) {
-        openOcdArgs.unshift("-d2");
-      }
-
-      const alreadyHasLocation = openOcdArgs.some(
-        (a) => typeof a === "string" && a.includes("adapter usb location")
-      );
-      if (useLocationCommand && adapterLocation && !alreadyHasLocation) {
-        openOcdArgs.unshift("-c", `adapter usb location ${adapterLocation}`);
-      }
-    } else {
-      const openOcdConfigFilesList = readParameter(
-        "idf.openOcdConfigs",
-        this.workspace
-      ) as string[];
-
-      const openOcdDebugLevelRaw = readParameter(
-        "idf.openOcdDebugLevel",
-        this.workspace
-      ) as unknown;
-      const parsedLevel =
-        typeof openOcdDebugLevelRaw === "number"
-          ? openOcdDebugLevelRaw
-          : parseInt(String(openOcdDebugLevelRaw), 10);
-      const hasValidLevel = Number.isFinite(parsedLevel);
-      const debugLevelToUse = needsSerialDiscovery
-        ? Math.max(hasValidLevel ? parsedLevel : 0, 2)
-        : hasValidLevel
-        ? parsedLevel
-        : 0;
-
-      openOcdArgs.push(`-d${debugLevelToUse}`);
-
-      // Inject adapter serial command if we have a stored serial number
-      if (storedSerial) {
-        openOcdArgs.push("-c", `adapter serial ${storedSerial}`);
-      }
-
-      if (useLocationCommand && adapterLocation) {
-        openOcdArgs.push("-c", `adapter usb location ${adapterLocation}`);
-      }
-
-      openOcdConfigFilesList.forEach((configFile) => {
-        const isFileAlreadyInArgs = openOcdArgs.some((arg) =>
-          arg.includes(configFile)
-        );
-        if (!isFileAlreadyInArgs) {
-          openOcdArgs.push("-f");
-          openOcdArgs.push(configFile);
+    const hasLaunchArgs =
+      Array.isArray(openOcdLaunchArgs) && openOcdLaunchArgs.length > 0;
+    let storedSerial = getStoredAdapterSerial(this.workspace);
+    let adapterLocation = modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"];
+    let locationToStore: string | undefined;
+    const binding =
+      useDetectConfigSerial && storedSerial
+        ? await resolveAdapterBindingForLaunch(
+            this.workspace,
+            { serial: storedSerial, location: adapterLocation },
+            { openOCDVersion: versionString }
+          )
+        : undefined;
+    if (this.startCancelled) {
+      return;
+    }
+    if (binding) {
+      if (binding.stale) {
+        if (!hasLaunchArgs) {
+          void handleError(
+            "espIdf.openOCDCommand",
+            openOcdAdapterNotConnected(storedSerial),
+            undefined,
+            { outputChannel: "OpenOCD" }
+          );
         }
-      });
+        storedSerial = binding.serial;
+      } else if (binding.location && binding.location !== adapterLocation) {
+        locationToStore = binding.location;
+      }
+      adapterLocation = binding.location;
+    }
+
+    const { args: openOcdArgs, envAdapterLocation } = buildOpenOcdLaunch({
+      launchArgs: openOcdLaunchArgs,
+      configFiles: readParameter("idf.openOcdConfigs", this.workspace),
+      debugLevel: readParameter("idf.openOcdDebugLevel", this.workspace),
+      storedSerial,
+      adapterLocation,
+      useLocationCommand,
+      useDetectConfigSerial,
+    });
+    if (envAdapterLocation) {
+      modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"] = envAdapterLocation;
+    } else {
+      delete modifiedEnv["OPENOCD_USB_ADAPTER_LOCATION"];
     }
 
     this.server = spawn(openOcdPath, openOcdArgs, {
@@ -320,7 +339,11 @@ export class OpenOCDManager extends EventEmitter {
           this.startFailureNotified = true;
           void handleError(
             "espIdf.openOCDCommand",
-            openOcdStartFailed(matchArr.join(" "), this.capturedProcessOutput()),
+            this.adapterSerialNotFoundError(storedSerial) ||
+              openOcdStartFailed(
+                matchArr.join(" "),
+                this.capturedProcessOutput()
+              ),
             undefined,
             { outputChannel: "OpenOCD" }
           );
@@ -384,7 +407,8 @@ export class OpenOCDManager extends EventEmitter {
           this.startFailureNotified = true;
           void handleError(
             "espIdf.openOCDCommand",
-            openOcdProcessExited(code, this.capturedProcessOutput()),
+            this.adapterSerialNotFoundError(storedSerial, code) ||
+              openOcdProcessExited(code, this.capturedProcessOutput()),
             undefined,
             { outputChannel: "OpenOCD" }
           );
@@ -411,6 +435,19 @@ export class OpenOCDManager extends EventEmitter {
     });
     this.updateStatusText(`❇️ ${vscode.l10n.t("OpenOCD Server (Running)")}`);
     OutputChannel.show();
+
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(workspace);
+    if (locationToStore && workspaceFolder) {
+      storeAdapterLocation(workspaceFolder, locationToStore).catch((error) => {
+        Logger.error(
+          `Failed to store OpenOCD adapter USB location ${locationToStore}`,
+          error,
+          "OpenOCDManager storeAdapterLocation",
+          undefined,
+          false
+        );
+      });
+    }
   }
 
   public stop() {
@@ -422,6 +459,11 @@ export class OpenOCDManager extends EventEmitter {
       this.startFailureNotified = false;
       this.resetProcessOutput();
       const endMsg = "[Stopped] : OpenOCD Server";
+      OutputChannel.appendLine(endMsg, "OpenOCD");
+      Logger.info(endMsg);
+    } else if (this.starting && !this.startCancelled) {
+      this.startCancelled = true;
+      const endMsg = "[Stopped] : OpenOCD Server start cancelled";
       OutputChannel.appendLine(endMsg, "OpenOCD");
       Logger.info(endMsg);
     }
@@ -466,6 +508,24 @@ export class OpenOCDManager extends EventEmitter {
 
   private sendToOutputChannel(data: Buffer) {
     this.chan = Buffer.concat([this.chan, data]);
+  }
+
+  private adapterSerialNotFoundError(
+    serial: string | undefined,
+    exitCode?: number
+  ) {
+    if (!serial) {
+      return undefined;
+    }
+    const output = this.capturedProcessOutput();
+    if (
+      !outputIndicatesAdapterSerialNotFound(
+        `${output.stdout}\n${output.stderr}`
+      )
+    ) {
+      return undefined;
+    }
+    return openOcdAdapterSerialNotFound(serial, { ...output, exitCode });
   }
 
   private capturedProcessOutput() {
