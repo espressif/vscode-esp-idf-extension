@@ -49,9 +49,16 @@ export const testHardwareSerialPort =
   process.env.IDF_UI_TEST_SERIAL_PORT ?? "/dev/ttyUSB1";
 
 export async function dismissNotifications(): Promise<void> {
-  const notifications = await new Workbench().getNotifications();
-  for (const notification of notifications) {
-    await notification.dismiss();
+  // getNotifications() waits on each toast, then dismiss() clicks it. A toast
+  // that closes in between rejects, and a window reload drops the webdriver
+  // target. Either one must not fail the setup hook.
+  try {
+    const notifications = await new Workbench().getNotifications();
+    for (const notification of notifications) {
+      await notification.dismiss().catch(() => undefined);
+    }
+  } catch {
+    // Listing failed because a toast vanished or the window reloaded.
   }
 }
 
@@ -166,7 +173,7 @@ export async function openTestProject(): Promise<void> {
 }
 
 /**
- * `ci-test` opens this folder before the suite (`extest -r`,
+ * `ui-test` and `ci-test` open this folder before the suite (`extest -r`,
  * IDF_UI_TEST_WORKSPACE_LAUNCHED=1). That reload can still be in progress,
  * so wait for the title. Hardware CI does not pre-open the folder; a long
  * poll there runs out the `before` hook before the dialog can open it.
