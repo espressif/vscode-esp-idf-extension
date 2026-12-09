@@ -350,6 +350,22 @@ export function eventMatchesHeapFilter(
   ids: HeapTraceIds
 ): boolean {
   const kind = eventKind(event, ids.alloc, ids.free);
+  return matchesHeapEventFilter(filter, kind, Boolean(event.in_irq));
+}
+
+/** Same filter semantics as {@link eventMatchesHeapFilter}, for analyzed detail rows. */
+export function detailMatchesHeapFilter(
+  row: HeapDetailRow,
+  filter: string
+): boolean {
+  return matchesHeapEventFilter(filter, row.kind, row.inIrq);
+}
+
+function matchesHeapEventFilter(
+  filter: string,
+  kind: HeapEventKind | undefined,
+  inIrq: boolean
+): boolean {
   switch (filter) {
     case "all":
       return true;
@@ -358,11 +374,11 @@ export function eventMatchesHeapFilter(
     case "free":
       return kind === "free";
     case "irq-all":
-      return Boolean(event.in_irq);
+      return inIrq;
     case "irq-allocations":
-      return Boolean(event.in_irq) && kind === "alloc";
+      return inIrq && kind === "alloc";
     case "irq-free":
-      return Boolean(event.in_irq) && kind === "free";
+      return inIrq && kind === "free";
     default:
       return false;
   }

@@ -20,6 +20,7 @@ import { createPinia, setActivePinia } from "pinia";
 import {
   analyzeHeapTrace,
   buildHeapPlotTraces,
+  detailMatchesHeapFilter,
   eventMatchesHeapFilter,
   CallerSymbol,
   filterHeapDetails,
@@ -262,6 +263,18 @@ suite("Heap trace model", () => {
     assert.strictEqual(eventMatchesHeapFilter(alloc, "unknown", ids), false);
 
     const analysis = analyzeHeapTrace(trace([alloc, free]));
+    assert.strictEqual(
+      detailMatchesHeapFilter(analysis.details[0], "irq-allocations"),
+      true
+    );
+    assert.strictEqual(
+      detailMatchesHeapFilter(analysis.details[1], "irq-allocations"),
+      false
+    );
+    assert.strictEqual(
+      detailMatchesHeapFilter(analysis.details[1], "irq-free"),
+      true
+    );
     assert.deepStrictEqual(analysis.callerAddresses, ["0x4000", "0x4001"]);
     assert.deepStrictEqual(analysis.callStacks, [["0x4000"], ["0x4001"]]);
   });
@@ -383,7 +396,7 @@ suite("Heap trace model", () => {
     assert.strictEqual(store.selectedDetailIndex, null);
   });
 
-  test("sums caller sizes and counts only for allocation events", () => {
+  test("sums caller sizes and counts for the selected Totals event filter", () => {
     setActivePinia(createPinia());
     const store = useTracingStore();
     store.updateModelWithTraceData({
@@ -426,7 +439,9 @@ suite("Heap trace model", () => {
             id: 1,
             ts: 4,
             addr: "0x2000",
+            size: 8,
             ctx_name: "main",
+            in_irq: true,
             callers: ["0x400d0000"],
           },
         ],
@@ -442,10 +457,11 @@ suite("Heap trace model", () => {
       string,
       { size?: number; count?: number }
     >;
-    assert.strictEqual(table["0x400d0000"].size, 24);
-    assert.strictEqual(table["0x400d0000"].count, 2);
-    assert.strictEqual(table["0x400d0004"].size, 0);
-    assert.strictEqual(table["0x400d0004"].count, 0);
+    // Default All: alloc 24 + free 24 + irq alloc 8
+    assert.strictEqual(table["0x400d0000"].size, 56);
+    assert.strictEqual(table["0x400d0000"].count, 3);
+    assert.strictEqual(table["0x400d0004"].size, 24);
+    assert.strictEqual(table["0x400d0004"].count, 1);
     assert.strictEqual(table["0x0"], undefined);
     assert.deepStrictEqual(store.callStacks, [
       ["0x400d0000"],
@@ -454,6 +470,29 @@ suite("Heap trace model", () => {
 
     store.filterCallStacks("allocations");
     assert.deepStrictEqual(store.callStacks, [["0x400d0000"]]);
+    assert.strictEqual(table["0x400d0000"].size, 32);
+    assert.strictEqual(table["0x400d0000"].count, 2);
+    assert.strictEqual(table["0x400d0004"].size, 0);
+    assert.strictEqual(table["0x400d0004"].count, 0);
+
+    store.filterCallStacks("free");
+    assert.deepStrictEqual(store.callStacks, [
+      ["0x400d0000", "0x400d0004"],
+    ]);
+    assert.strictEqual(table["0x400d0000"].size, 24);
+    assert.strictEqual(table["0x400d0000"].count, 1);
+    assert.strictEqual(table["0x400d0004"].size, 24);
+    assert.strictEqual(table["0x400d0004"].count, 1);
+
+    store.filterCallStacks("irq-allocations");
+    assert.deepStrictEqual(store.callStacks, [["0x400d0000"]]);
+    assert.strictEqual(table["0x400d0000"].size, 8);
+    assert.strictEqual(table["0x400d0000"].count, 1);
+
+    const trees = store.createTreesFromAddressArrays(store.callStacks);
+    assert.strictEqual(trees.length, 1);
+    assert.strictEqual(trees[0].size, 8);
+    assert.strictEqual(trees[0].count, 1);
   });
 
   test("merges shared parent call-stack frames into one tree with child branches", () => {

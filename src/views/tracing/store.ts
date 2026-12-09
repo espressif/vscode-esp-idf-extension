@@ -23,12 +23,12 @@ import { computed, ref, Ref } from "vue";
 import {
   analyzeHeapTrace,
   buildHeapPlotTraces,
+  detailMatchesHeapFilter,
   emptyHeapTraceAnalysis,
   eventMatchesHeapFilter,
   HeapDetailRow,
   HeapPlotTrace,
   HeapTraceAnalysis,
-  HeapTraceEvent,
   HeapTraceInput,
   HeapTraceSummary,
   TOTAL_SERIES_NAME,
@@ -146,6 +146,7 @@ export const useTracingStore = defineStore("tracing", () => {
   const showTotal: Ref<boolean> = ref(true);
   const selectedDetailIndex: Ref<number | null> = ref(null);
   const plotRevision: Ref<number> = ref(0);
+  const callStackEventFilter: Ref<string> = ref("all");
 
   const allContextsVisible = computed(
     () =>
@@ -156,6 +157,7 @@ export const useTracingStore = defineStore("tracing", () => {
   );
 
   function filterCallStacks(filter: string) {
+    callStackEventFilter.value = filter;
     const next: string[][] = [];
     const seen = new Set<string>();
     (plotDataReceived.value.events ?? []).forEach((event) => {
@@ -175,6 +177,39 @@ export const useTracingStore = defineStore("tracing", () => {
       }
     });
     callStacks.value = next;
+    applyCallStackFilterTotals();
+  }
+
+  function applyCallStackFilterTotals() {
+    Object.values(callersAddressTranslationTable.value).forEach(
+      (entry: { size?: number; count?: number }) => {
+        entry.size = 0;
+        entry.count = 0;
+      }
+    );
+    detailRows.value.forEach((row) => {
+      if (
+        row.callers.length === 0 ||
+        !detailMatchesHeapFilter(row, callStackEventFilter.value)
+      ) {
+        return;
+      }
+      row.callers.forEach((callAddr) => {
+        if (!callAddr || callAddr === "0x0") {
+          return;
+        }
+        if (!callersAddressTranslationTable.value[callAddr]) {
+          callersAddressTranslationTable.value[callAddr] = {
+            size: 0,
+            count: 0,
+          };
+        }
+        const callerAddressPtr =
+          callersAddressTranslationTable.value[callAddr];
+        callerAddressPtr.size = (callerAddressPtr.size || 0) + row.size;
+        callerAddressPtr.count = (callerAddressPtr.count || 0) + 1;
+      });
+    });
   }
 
   function plotSelected(info: TraceInfo) {
@@ -223,6 +258,7 @@ export const useTracingStore = defineStore("tracing", () => {
     selectedDetailIndex.value = null;
     dataPlot.value = [];
     callStacks.value = [];
+    callStackEventFilter.value = "all";
     callersAddressTranslationTable.value = {};
     plotDataReceived.value = { events: [] };
     tracePane.value = false;
@@ -341,23 +377,16 @@ export const useTracingStore = defineStore("tracing", () => {
   }
 
   function createTreesFromAddressArrays(stacks: string[][]): TracingTree[] {
-    const ids = {
-      alloc:
-        plotDataReceived.value.streams?.heap?.alloc ?? eventIDs.value.alloc,
-      free: plotDataReceived.value.streams?.heap?.free ?? eventIDs.value.free,
-    };
     const stackTotals = new Map<string, { size: number; count: number }>();
-    (plotDataReceived.value.events ?? []).forEach((evt: HeapTraceEvent) => {
-      if (!evt.callers || !eventMatchesHeapFilter(evt, "allocations", ids)) {
+    detailRows.value.forEach((row) => {
+      if (!detailMatchesHeapFilter(row, callStackEventFilter.value)) {
         return;
       }
-      const callers = evt.callers.filter((value) => value && value !== "0x0");
+      const callers = row.callers.filter((value) => value && value !== "0x0");
       if (callers.length === 0) {
         return;
       }
-      const rawSize =
-        typeof evt.size === "number" ? evt.size : Number(evt.size);
-      const size = Number.isFinite(rawSize) ? rawSize : 0;
+      const size = Number.isFinite(row.size) ? row.size : 0;
       const forwardKey = callers.join("\0");
       const forwardEntry = stackTotals.get(forwardKey) ?? { size: 0, count: 0 };
       forwardEntry.size += size;
@@ -541,47 +570,7 @@ export const useTracingStore = defineStore("tracing", () => {
 
   function populateGlobalCallStackCountAndSize(value) {
     callersAddressTranslationTable.value = value ?? {};
-    Object.values(callersAddressTranslationTable.value).forEach(
-      (entry: { size?: number; count?: number }) => {
-        entry.size = 0;
-        entry.count = 0;
-      }
-    );
-    const ids = {
-      alloc:
-        plotDataReceived.value.streams?.heap?.alloc ?? eventIDs.value.alloc,
-      free: plotDataReceived.value.streams?.heap?.free ?? eventIDs.value.free,
-    };
-    (plotDataReceived.value.events ?? []).forEach((evt: HeapTraceEvent) => {
-      if (!evt.callers || !eventMatchesHeapFilter(evt, "allocations", ids)) {
-        return;
-      }
-      const rawSize =
-        typeof evt.size === "number" ? evt.size : Number(evt.size);
-      const size = Number.isFinite(rawSize) ? rawSize : 0;
-      evt.callers.forEach((callAddr) => {
-        if (!callAddr || callAddr === "0x0") {
-          return;
-        }
-        if (!callersAddressTranslationTable.value[callAddr]) {
-          callersAddressTranslationTable.value[callAddr] = {
-            size: 0,
-            count: 0,
-          };
-        }
-        const callerAddressPtr =
-          callersAddressTranslationTable.value[callAddr];
-        if (!callerAddressPtr.size) {
-          callersAddressTranslationTable.value[callAddr]["size"] = 0;
-        }
-        if (!callerAddressPtr.count) {
-          callersAddressTranslationTable.value[callAddr]["count"] = 0;
-        }
-
-        callerAddressPtr.size += size;
-        callerAddressPtr.count += 1;
-      });
-    });
+    applyCallStackFilterTotals();
   }
 
   function plotData(value: { plot }) {
