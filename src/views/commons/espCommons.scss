@@ -48,6 +48,7 @@ p.subtitle {
 }
 .table td,
 .table th {
+  color: var(--vscode-foreground);
   border-color: var(--vscode-sideBar-dropBackground);
 }
 body.vscode-dark table.is-hoverable tbody tr:not(.is-selected):hover {

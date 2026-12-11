@@ -424,16 +424,20 @@ function hexOffset(value: number): string {
 .size-action {
   height: 22px;
   padding: 0 8px;
-  background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
-  color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
-  border: none;
+  background: var(--vscode-input-background);
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-input-border);
   border-radius: 2px;
   font-size: 11px;
   cursor: pointer;
 }
+.size-step:hover:not(:disabled),
+.size-action:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
 .size-step:disabled,
 .size-action:disabled {
-  opacity: 0.45;
+  color: var(--vscode-descriptionForeground);
   cursor: default;
 }
 .size-actions {
@@ -452,6 +456,7 @@ function hexOffset(value: number): string {
   gap: 6px;
   cursor: pointer;
   font-size: 12px;
+  color: var(--vscode-foreground);
 }
 .error {
   background-color: rgba(176, 81, 41, 0.1);
@@ -555,11 +560,11 @@ function hexOffset(value: number): string {
     sans-serif
   );
   font-size: 13px;
-  color: var(--vscode-settings-checkboxForeground, #cccccc);
+  color: var(--vscode-foreground);
   outline: none;
-  --check-border-color: var(--vscode-settings-checkboxBorder, #3c3c3c);
-  --check-bg-color: var(--vscode-settings-checkboxBackground, #1e1e1e);
-  --check-checked-bg: var(--vscode-settings-checkboxBackground, #0e639c);
+  --check-border-color: var(--vscode-checkbox-border);
+  --check-bg-color: var(--vscode-checkbox-background);
+  --check-checked-bg: var(--vscode-checkbox-background);
   position: relative;
 }
 
@@ -575,12 +580,12 @@ function hexOffset(value: number): string {
 
 .vscode-checkbox .icon {
   align-items: center;
-  background-color: var(--vscode-settings-checkboxBackground);
+  background-color: var(--vscode-checkbox-background);
   background-size: 16px;
-  border: 1px solid var(--vscode-settings-checkboxBorder);
+  border: 1px solid var(--vscode-checkbox-border);
   border-radius: 3px;
   box-sizing: border-box;
-  color: var(--vscode-settings-checkboxForeground);
+  color: var(--vscode-foreground);
   display: flex;
   height: 18px;
   justify-content: center;
@@ -591,7 +596,7 @@ function hexOffset(value: number): string {
 }
 
 .vscode-checkbox .icon.is-checked {
-  background-color: var(--vscode-settings-checkboxBackground);
+  background-color: var(--vscode-checkbox-background);
   border-color: var(--vscode-focusBorder);
 }
 
@@ -604,7 +609,7 @@ function hexOffset(value: number): string {
 }
 
 .vscode-checkbox .check-mark {
-  color: var(--vscode-settings-checkboxForeground);
+  color: var(--vscode-foreground);
   font-size: 14px;
   line-height: 1;
   display: flex;
