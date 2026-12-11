@@ -18,7 +18,7 @@ import { existsSync } from "fs";
 import { Logger } from "../common/logger";
 import { spawn } from "../utils";
 import { CancellationToken, Uri, l10n, workspace } from "vscode";
-import { isKnownError } from "../common/error/knownError";
+import { capturedProcessText, isKnownError } from "../common/error/knownError";
 import { readParameter } from "../configuration/idf";
 import { getIdfTargetFromSdkconfig } from "../configuration/workspace";
 import { join } from "path";
@@ -88,6 +88,17 @@ export async function addDependency(
   }
 }
 
+export function shouldRetryCreateProjectWithoutLocalStorage(
+  error: unknown,
+  env: Record<string, string>
+): boolean {
+  if (!env.IDF_COMPONENT_LOCAL_STORAGE_URL) {
+    return false;
+  }
+  const output = capturedProcessText(error);
+  return output.includes("InvalidSchema") && output.includes("file://");
+}
+
 export async function createProject(
   workspace: Uri,
   example: string,
@@ -124,14 +135,28 @@ export async function createProject(
       `${example}`,
     ];
 
-    const createProjectResult = await spawn(
-      pythonBinPath,
-      createProjectCommand,
-      {
+    const runCreateProject = (env: Record<string, string>) =>
+      spawn(pythonBinPath, createProjectCommand, {
         cwd: workspace.fsPath,
-        env: modifiedEnv,
+        env,
+      });
+
+    let createProjectResult: Buffer;
+    try {
+      createProjectResult = await runCreateProject(modifiedEnv);
+    } catch (error) {
+      // Component manager 3.0.3 fetches installer-mirror example URLs with
+      // requests, which rejects file:// and does not fall back to the registry.
+      if (!shouldRetryCreateProjectWithoutLocalStorage(error, modifiedEnv)) {
+        throw error;
       }
-    );
+      Logger.info(
+        `Local component storage could not provide example "${example}". Retrying against the component registry.`
+      );
+      const envWithoutLocalStorage = { ...modifiedEnv };
+      delete envWithoutLocalStorage.IDF_COMPONENT_LOCAL_STORAGE_URL;
+      createProjectResult = await runCreateProject(envWithoutLocalStorage);
+    }
     Logger.infoNotify(`Creating project from ${example}"`);
     Logger.info(createProjectResult.toString());
 
