@@ -31,6 +31,7 @@ export interface MonitorConfig {
   pythonBinPath: string;
   toolchainPrefix: string;
   wsPort?: number;
+  wsToken?: string;
   workspaceFolder: WorkspaceFolder;
   shellPath: string;
   shellExecutableArgs: string[];

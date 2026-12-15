@@ -220,6 +220,11 @@ export class GDBBackend extends events.EventEmitter {
     }
 
     public sendCommand<T>(command: string): Promise<T> {
+        if (hasGdbControlChars(command)) {
+            return Promise.reject(
+                new Error('Rejected GDB command containing control characters')
+            );
+        }
         const token = this.nextToken();
         logger.verbose(`GDB command: ${token} ${command}`);
         return new Promise<T>((resolve, reject) => {
@@ -260,6 +265,11 @@ export class GDBBackend extends events.EventEmitter {
 
     // Rewrite the argument escaping whitespace, quotes and backslash
     public standardEscape(arg: string, needQuotes = true): string {
+        if (hasGdbControlChars(arg)) {
+            throw new Error(
+                'Rejected GDB argument containing control characters'
+            );
+        }
         let result = '';
         for (const char of arg) {
             if (char === '\\' || char === '"') {
@@ -315,4 +325,8 @@ export class GDBBackend extends events.EventEmitter {
     protected nextToken() {
         return this.token++;
     }
+}
+
+function hasGdbControlChars(value: string): boolean {
+    return /[\r\n\0]/.test(value);
 }

@@ -7,6 +7,7 @@
  */
 
 import { join } from "path";
+import { monitorWsUrl } from "../communications/ws/auth";
 import { compareVersion } from "../../utils";
 
 export type MonitorShellKind = "powershell" | "pwsh" | "cmd" | "posix";
@@ -71,13 +72,18 @@ export interface IdfMonitorUnquotedArgvInput {
   toolchainPrefix: string;
   elfFilePath: string;
   wsPort?: number;
+  wsToken?: string;
   idfPath: string;
   isDebugSessionActive: boolean;
 }
 
 function buildIdfMonitorArgvTokens(
   input: IdfMonitorUnquotedArgvInput,
-  opts: { mapPath: (path: string) => string; makeToken: string }
+  opts: {
+    mapPath: (path: string) => string;
+    makeToken: string;
+    mapWsUrl?: (url: string) => string;
+  }
 ): string[] {
   const { mapPath, makeToken } = opts;
   const argv: string[] = [
@@ -114,7 +120,11 @@ function buildIdfMonitorArgvTokens(
     argv.push("--target", input.idfTarget);
   }
   if (input.wsPort) {
-    argv.push("--ws", `ws://localhost:${input.wsPort}`);
+    if (!input.wsToken) {
+      throw new Error("WebSocket monitor token is required");
+    }
+    const url = monitorWsUrl(input.wsPort, input.wsToken);
+    argv.push("--ws", opts.mapWsUrl ? opts.mapWsUrl(url) : url);
   }
   argv.push(mapPath(input.elfFilePath));
   return argv;
@@ -135,7 +145,8 @@ export function buildIdfMonitorUnquotedArgv(
   });
 }
 
-export interface IdfMonitorQuotedInvokeInput extends IdfMonitorUnquotedArgvInput {
+export interface IdfMonitorQuotedInvokeInput
+  extends IdfMonitorUnquotedArgvInput {
   shellKind: MonitorShellKind;
 }
 
@@ -151,6 +162,7 @@ export function buildIdfMonitorQuotedInvokeTokens(
   return buildIdfMonitorArgvTokens(input, {
     mapPath: q,
     makeToken: q(makeInner),
+    mapWsUrl: q,
   });
 }
 
@@ -170,10 +182,7 @@ export function buildIdfMonitorTerminalSendSequence(opts: {
   quotedInvokeJoined: string;
 }): MonitorTerminalSendSequence {
   const { shellKind, modifiedEnvIdfPath, quotedInvokeJoined } = opts;
-  const quotedIdfPath = quotePathForShell(
-    modifiedEnvIdfPath,
-    shellKind
-  );
+  const quotedIdfPath = quotePathForShell(modifiedEnvIdfPath, shellKind);
   const envSetCmd = process.platform === "win32" ? "set" : "export";
 
   if (shellKind === "powershell" || shellKind === "pwsh") {
@@ -194,9 +203,6 @@ export function buildIdfMonitorTerminalSendSequence(opts: {
     };
   }
   return {
-    texts: [
-      `${envSetCmd} IDF_PATH=${quotedIdfPath}`,
-      quotedInvokeJoined,
-    ],
+    texts: [`${envSetCmd} IDF_PATH=${quotedIdfPath}`, quotedInvokeJoined],
   };
 }

@@ -105,6 +105,7 @@ export class IDFMonitor {
       toolchainPrefix: this.config.toolchainPrefix,
       elfFilePath: this.config.elfFilePath,
       wsPort: this.config.wsPort,
+      wsToken: this.config.wsToken,
       idfPath: modifiedEnv.IDF_PATH,
       isDebugSessionActive: this.isDebugSessionActive(),
       shellKind,

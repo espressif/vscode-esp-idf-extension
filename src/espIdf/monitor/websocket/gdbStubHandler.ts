@@ -10,10 +10,12 @@ import { join } from "path";
 import { debug, workspace, WorkspaceFolder } from "vscode";
 import { registerWsMonitorDebugCleanup } from "./monitorDebugCleanup";
 import { GDBStubResponse } from "../../communications/ws";
+import { getIdfBuildPath } from "../../../configuration/workspace";
 import { IdfMonitorWebSocketServer } from ".";
 import { IDFMonitor } from "../terminal";
 import { handleError } from "../../../common/error/handler";
 import { monitorDebugLaunchFailed } from "../../../common/error/knownError";
+import { isSafeGdbRemotePort, resolveProgInsideBuildDir } from "./gdbStubInput";
 
 const GDB_STUB_SESSION_ID = "gdbstub.debug.session.ws";
 const LAUNCH_WS_MONITOR_COMMAND = "espIdf.launchWSServerAndMonitor";
@@ -29,6 +31,21 @@ export async function handleWsGdbStubDetected(
 ): Promise<void> {
   const { wsFolder, gdbPath } = ctx;
   try {
+    const prog = resolveProgInsideBuildDir(
+      wsFolder.uri.fsPath,
+      getIdfBuildPath(wsFolder),
+      resp.prog
+    );
+    if (!isSafeGdbRemotePort(resp.port) || !prog) {
+      await handleError(
+        LAUNCH_WS_MONITOR_COMMAND,
+        monitorDebugLaunchFailed(
+          "gdb_stub",
+          "Rejected GDB stub target from the monitor WebSocket"
+        )
+      );
+      return;
+    }
     const workspaceFolder = workspace.getWorkspaceFolder(wsFolder.uri);
     await debug.startDebugging(workspaceFolder, {
       name: "GDB Stub Debug",
@@ -36,7 +53,7 @@ export async function handleWsGdbStubDetected(
       request: "attach",
       sessionID: GDB_STUB_SESSION_ID,
       gdb: gdbPath,
-      program: resp.prog,
+      program: prog,
       logFile: `${join(wsFolder.uri.fsPath, "gdbstub.log")}`,
       target: {
         connectCommands: [`target remote ${resp.port}`],
@@ -48,8 +65,7 @@ export async function handleWsGdbStubDetected(
       IdfMonitorWebSocketServer.close();
     });
   } catch (error) {
-    const detail =
-      error instanceof Error ? error.message : String(error);
+    const detail = error instanceof Error ? error.message : String(error);
     await handleError(
       LAUNCH_WS_MONITOR_COMMAND,
       monitorDebugLaunchFailed("gdb_stub", detail)
