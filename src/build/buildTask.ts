@@ -26,7 +26,10 @@ import {
   getIdfBuildPath,
   getIdfTargetFromSdkconfig,
 } from "../configuration/workspace";
-import { runValidationBeforeBuild } from "./validation";
+import {
+  runValidationBeforeBuild,
+  saveBeforeBuildIfEnabled,
+} from "./validation";
 import { enqueueCompileTaskIfNoCache } from "./cmakeConfigure";
 import { buildFinishFlashCmd } from "./buildFinishFlashCmd";
 import { getCurrentIdfConfiguration } from "../configuration/env";
@@ -45,16 +48,14 @@ export class BuildTask {
   public async build(buildType?: ESP.PartitionType): Promise<void> {
     const buildDirPath = getIdfBuildPath(this.currentWorkspace);
     await ensureDir(buildDirPath);
+    await saveBeforeBuildIfEnabled(this.currentWorkspace);
     const cmakeCachePath = join(buildDirPath, "CMakeCache.txt");
     const cmakeCacheExists = await pathExists(cmakeCachePath);
     if (!cmakeCacheExists) {
       await getIdfTargetFromSdkconfig(this.currentWorkspace);
     }
     const modifiedEnv = getCurrentIdfConfiguration();
-    const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(
-      modifiedEnv,
-      this.currentWorkspace
-    );
+    const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(modifiedEnv);
 
     if (!cmakeCacheExists) {
       await enqueueCompileTaskIfNoCache(
