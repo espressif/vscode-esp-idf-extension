@@ -412,6 +412,18 @@ export async function getIdfTargetFromSdkconfigDefaults(
         return match[1];
       }
     } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") {
+        const readError =
+          error instanceof Error ? error : new Error(String(error));
+        Logger.error(
+          `Failed to read IDF target from ${defaultsFilePath}`,
+          readError,
+          "workspace getIdfTargetFromSdkconfigDefaults",
+          undefined,
+          false
+        );
+      }
       continue;
     }
   }
@@ -440,6 +452,18 @@ export async function getIdfTargetFromSdkconfig(
     sdkconfigIdfTarget = configIdfTarget.replace(/\"/g, "");
   } catch (error) {
     sdkconfigIdfTarget = "";
+    const readError =
+      error instanceof Error ? error : new Error(String(error));
+    const sdkconfigFilePath = await getSDKConfigFilePath(workspacePath);
+    if (await pathExists(sdkconfigFilePath)) {
+      Logger.error(
+        `Failed to read CONFIG_IDF_TARGET from ${sdkconfigFilePath}`,
+        readError,
+        "workspace getIdfTargetFromSdkconfig",
+        undefined,
+        false
+      );
+    }
   }
   const customExtraVars = (readParameter(
     "idf.customExtraVars",

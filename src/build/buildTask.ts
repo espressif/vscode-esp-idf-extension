@@ -33,6 +33,7 @@ import {
 import { enqueueCompileTaskIfNoCache } from "./cmakeConfigure";
 import { buildFinishFlashCmd } from "./buildFinishFlashCmd";
 import { getCurrentIdfConfiguration } from "../configuration/env";
+import { statusBarItems } from "../statusBar";
 
 export class BuildTask {
   private currentWorkspace: Uri;
@@ -52,7 +53,10 @@ export class BuildTask {
     const cmakeCachePath = join(buildDirPath, "CMakeCache.txt");
     const cmakeCacheExists = await pathExists(cmakeCachePath);
     if (!cmakeCacheExists) {
-      await getIdfTargetFromSdkconfig(this.currentWorkspace);
+      await getIdfTargetFromSdkconfig(
+        this.currentWorkspace,
+        statusBarItems["target"]
+      );
     }
     const modifiedEnv = getCurrentIdfConfiguration();
     const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(modifiedEnv);
