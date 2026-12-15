@@ -147,6 +147,15 @@ export class ConfserverProcess {
     );
   }
 
+  /** No confserver is running, or the running one already serves this workspace. */
+  public static canServeWorkspace(workspace: Uri): boolean {
+    const current = ConfserverProcess.instance?.workspaceFolder;
+    if (!current) {
+      return true;
+    }
+    return current.fsPath === workspace.fsPath;
+  }
+
   public static isSavedByUI() {
     return ConfserverProcess.instance?.isSavingSdkconfig;
   }

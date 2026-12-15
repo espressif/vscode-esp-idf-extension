@@ -23,7 +23,10 @@ import {
   Uri,
   Disposable,
   Webview,
+  env,
 } from "vscode";
+import { PartitionEditorMetadata } from "./flashMetadata";
+import { setSdkconfigFlashSize } from "./updateFlashSize";
 import { join } from "path";
 import { ESP } from "../../config";
 import { writeFile } from "fs-extra";
@@ -38,23 +41,56 @@ export class PartitionTableEditorPanel {
   private readonly extensionPath: string;
 
   private filePath: string;
+  private metadata: PartitionEditorMetadata;
+  private loadRequest = 0;
+  private documentGeneration = 0;
 
-  public static show(extensionPath: string, filePath: string) {
+  public static show(
+    extensionPath: string,
+    filePath: string,
+    metadata: PartitionEditorMetadata
+  ) {
     const column = window.activeTextEditor
       ? window.activeTextEditor.viewColumn
       : undefined;
     if (!!PartitionTableEditorPanel.instance) {
-      if (PartitionTableEditorPanel.instance.filePath === filePath) {
-        return PartitionTableEditorPanel.instance.panel.reveal(column);
+      const instance = PartitionTableEditorPanel.instance;
+      if (instance.filePath === filePath) {
+        instance.metadata = metadata;
+        instance.panel.reveal(column);
+        return;
       }
-      // new filepath so update the webview
-      PartitionTableEditorPanel.instance.getCSVFrom(filePath).then((csv) => {
-        if(!PartitionTableEditorPanel.instance) {
-          return;
+      const request = ++instance.loadRequest;
+      instance.getCSVFrom(filePath).then(
+        (csv) => {
+          if (
+            PartitionTableEditorPanel.instance !== instance ||
+            instance.loadRequest !== request
+          ) {
+            return;
+          }
+          instance.filePath = filePath;
+          instance.metadata = metadata;
+          instance.documentGeneration += 1;
+          instance.initDataToWebview(csv);
+        },
+        (error: unknown) => {
+          if (
+            PartitionTableEditorPanel.instance !== instance ||
+            instance.loadRequest !== request
+          ) {
+            return;
+          }
+          const err = error instanceof Error ? error : new Error(String(error));
+          Logger.errorNotify(
+            `Failed to read the partition table file ${filePath}.`,
+            err,
+            "PartitionTableEditorPanel show",
+            undefined,
+            false
+          );
         }
-        PartitionTableEditorPanel.instance.filePath = filePath;
-        PartitionTableEditorPanel.instance.initDataToWebview(csv);
-      });
+      );
       return;
     }
     const panel = window.createWebviewPanel(
@@ -71,7 +107,8 @@ export class PartitionTableEditorPanel {
     PartitionTableEditorPanel.instance = new PartitionTableEditorPanel(
       panel,
       extensionPath,
-      filePath
+      filePath,
+      metadata
     );
   }
 
@@ -87,11 +124,13 @@ export class PartitionTableEditorPanel {
   private constructor(
     panel: WebviewPanel,
     extensionPath: string,
-    filePath: string
+    filePath: string,
+    metadata: PartitionEditorMetadata
   ) {
     this.panel = panel;
     this.extensionPath = extensionPath;
     this.filePath = filePath;
+    this.metadata = metadata;
     this.panel.onDidDispose(() => this.dispose(), null, this.disposable);
     this.panel.webview.onDidReceiveMessage(
       (e) => this.onMessage(e),
@@ -131,7 +170,11 @@ export class PartitionTableEditorPanel {
     }
   }
   private initDataToWebview(csv: string) {
-    this.sendMessageToWebView("loadInitialData", { csv });
+    this.sendMessageToWebView("loadInitialData", {
+      csv,
+      flashSizeBytes: this.metadata.flashSizeBytes,
+      partitionTableOffset: this.metadata.partitionTableOffset,
+    });
   }
   private sendMessageToWebView(command: string, payload: object) {
     if (this.panel && this.panel.webview) {
@@ -150,6 +193,30 @@ export class PartitionTableEditorPanel {
           this.writeCSVDataToFile(this.filePath, message.csv);
         }
         break;
+      case "updateFlashSize": {
+        const bytes = Number(message.flashSizeBytes);
+        const workspace = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+        const documentPath = this.filePath;
+        const generation = this.documentGeneration;
+        void setSdkconfigFlashSize(workspace.uri, this.extensionPath, bytes).then(
+          (updated) => {
+            const panel = PartitionTableEditorPanel.instance;
+            if (
+              !updated ||
+              !panel ||
+              panel.filePath !== documentPath ||
+              panel.documentGeneration !== generation
+            ) {
+              return;
+            }
+            panel.metadata = { ...panel.metadata, flashSizeBytes: bytes };
+            panel.sendMessageToWebView("flashSizeUpdated", {
+              flashSizeBytes: bytes,
+            });
+          }
+        );
+        break;
+      }
       case "showErrorMessage":
         if (message.error) {
           Logger.errorNotify(
@@ -160,6 +227,42 @@ export class PartitionTableEditorPanel {
             false
           );
         }
+        break;
+      case "copyCsv":
+        if (typeof message.csv === "string") {
+          void env.clipboard.writeText(message.csv).then(
+            () => {
+              Logger.infoNotify("Partition table CSV copied to the clipboard.");
+            },
+            (error: unknown) => {
+              const err = error instanceof Error ? error : new Error(String(error));
+              Logger.error(
+                "Failed to copy the partition table CSV to the clipboard.",
+                err,
+                "PartitionTableEditorPanel copyCsv",
+                undefined,
+                false
+              );
+            }
+          );
+        }
+        break;
+      case "pasteCsv":
+        void env.clipboard.readText().then(
+          (csv) => {
+            this.sendMessageToWebView("pasteCsvData", { csv });
+          },
+          (error: unknown) => {
+            const err = error instanceof Error ? error : new Error(String(error));
+            Logger.error(
+              "Failed to read a partition table CSV from the clipboard.",
+              err,
+              "PartitionTableEditorPanel pasteCsv",
+              undefined,
+              false
+            );
+          }
+        );
         break;
       default:
         break;
