@@ -10,7 +10,9 @@ const props = defineProps<{
 
 let isOpen: Ref<boolean> = ref(false);
 
-const callRef = ref();
+const callRefs = ref<
+  Array<{ collapseAndExpandAll?: (isExpand: boolean) => void }>
+>([]);
 
 const store = useTracingStore();
 
@@ -18,13 +20,20 @@ const spaces = computed(() => {
   return new Array(props.space).join("&nbsp;&nbsp;&nbsp;&nbsp;");
 });
 
+const childTrees = computed<TracingTree[]>(() => {
+  if (props.tree.children && props.tree.children.length > 0) {
+    return props.tree.children;
+  }
+  return props.tree.child ? [props.tree.child] : [];
+});
+
 function collapseAndExpandAll(isExpand: boolean) {
-  if (props.tree.child) {
+  if (childTrees.value.length > 0) {
     isOpen.value = isExpand;
   }
-  if (callRef && callRef.value && callRef.value.collapseAndExpandAll) {
-    callRef.value.collapseAndExpandAll(isExpand);
-  }
+  callRefs.value.forEach((child) => {
+    child?.collapseAndExpandAll?.(isExpand);
+  });
 }
 
 defineExpose({
@@ -32,11 +41,14 @@ defineExpose({
 });
 
 function toggle() {
-  if (props.tree.child) {
+  if (childTrees.value.length > 0) {
     isOpen.value = !isOpen.value;
   }
 }
 function percentage() {
+  if (!props.total || !props.tree.size) {
+    return "";
+  }
   const percentageStr = `(${Math.ceil(
     (props.tree.size / props.total) * 100
   ).toFixed(2)}%)`;
@@ -69,7 +81,7 @@ onMounted(() => {
       <div class="column is-2">{{ tree.count }}</div>
       <div class="column">
         <span v-html="spaces"></span>
-        <span class="link" @click="toggle" v-if="tree.child">{{
+        <span class="link" @click="toggle" v-if="childTrees.length > 0">{{
           isOpen ? "▼" : "▶"
         }}</span>
         <span v-else>&nbsp;&nbsp;&nbsp;&nbsp;</span>
@@ -88,10 +100,12 @@ onMounted(() => {
         </span>
       </div>
     </div>
-    <div v-show="isOpen" v-if="tree.child">
+    <div v-show="isOpen" v-if="childTrees.length > 0">
       <Calls
-        ref="callRef"
-        v-bind:tree="tree.child"
+        v-for="(childTree, index) in childTrees"
+        :key="index"
+        ref="callRefs"
+        v-bind:tree="childTree"
         v-bind:space="space + 1"
         :total="total"
       ></Calls>

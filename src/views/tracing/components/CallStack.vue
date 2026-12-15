@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Ref, computed, ref } from "vue";
-import { useTracingStore } from "../store";
+import { TracingTree, useTracingStore } from "../store";
 import {
   IconHistory,
   IconSearch,
@@ -13,7 +13,9 @@ const props = defineProps<{
   cache: Object;
 }>();
 
-const itemRefs: Ref<any[]> = ref([]);
+const callRefs = ref<
+  Array<{ collapseAndExpandAll?: (isExpand: boolean) => void }>
+>([]);
 
 const store = useTracingStore();
 
@@ -27,43 +29,46 @@ const sort: Ref<{ by: string; order: number }> = ref({
   order: 0,
 });
 
-const callStack = computed(() => {
-  return props.callstack
-    .filter((calls) => {
-      if (filter.value.functionName && filter.value.functionName !== "") {
-        return (
-          fetchFunctionNameForAddr(calls[0])
-            .toLowerCase()
-            .match(filter.value.functionName.toLowerCase()) ||
-          fetchFilePathForAddr(calls[0])
-            .toLowerCase()
-            .match(filter.value.functionName.toLowerCase())
-        );
-      }
+function sortTreeNodes(nodes: TracingTree[]): TracingTree[] {
+  const sorted = [...nodes].map((node) => ({
+    ...node,
+    children: node.children ? sortTreeNodes(node.children) : [],
+  }));
+  sorted.forEach((node) => {
+    node.child = node.children?.[0] ?? node.child ?? null;
+  });
+  if (sort.value.by !== "" && sort.value.order !== 0) {
+    const key = sort.value.by as "size" | "count";
+    const order = sort.value.order;
+    sorted.sort((left, right) =>
+      order === -1 ? left[key] - right[key] : right[key] - left[key]
+    );
+  }
+  return sorted;
+}
+
+const callTrees = computed<TracingTree[]>(() => {
+  const query = filter.value.functionName?.trim().toLowerCase() ?? "";
+  const filtered = props.callstack.filter((calls: string[]) => {
+    if (!query) {
       return true;
-    })
-    .sort((a, b) => {
-      if (sort.value.by !== "" && sort.value.order !== 0) {
-        return sortBy(a[0], b[0]);
-      }
-      return 0;
-    });
+    }
+    return calls.some(
+      (addr) =>
+        fetchFunctionNameForAddr(addr).toLowerCase().includes(query) ||
+        fetchFilePathForAddr(addr).toLowerCase().includes(query)
+    );
+  });
+  return sortTreeNodes(store.createTreesFromAddressArrays(filtered));
 });
 
-const totalMemory = computed(() => {
-  let total = 0;
-  Object.keys(props.cache).forEach((addr) => {
-    total += props.cache[addr].size ? props.cache[addr].size : 0;
-  });
-  return total;
-});
+const totalMemory = computed(() =>
+  callTrees.value.reduce((sum, tree) => sum + (tree.size || 0), 0)
+);
 
 function sortData(columnName) {
   sort.value.by = columnName;
   sort.value.order = sort.value.order === 0 ? 1 : -sort.value.order;
-}
-function createTreeFromAddressArray(addr: string[]): any {
-  return store.createTreeFromAddressArray(addr);
 }
 function fetchFunctionNameForAddr(addr: string): string {
   return props.cache[addr]
@@ -84,82 +89,59 @@ function reverseCallStack() {
     calls.reverse();
   });
 }
-function sortBy(a, b) {
-  const key = sort.value.by;
-  const sortOrder = sort.value.order;
-  if (sortOrder === -1) {
-    return props.cache[a][key] - props.cache[b][key];
-  } else if (sortOrder === 1) {
-    return props.cache[b][key] - props.cache[a][key];
-  }
-  return 0;
-}
 function collapseOrExpandCalls() {
-  if (itemRefs && itemRefs.value && itemRefs.value.length > 0) {
-    itemRefs.value.forEach((calls) => {
-      calls.children[0].__vueParentComponent.exposed["collapseAndExpandAll"] &&
-        calls.children[0].__vueParentComponent.exposed["collapseAndExpandAll"](
-          !isExpanded.value
-        );
-    });
-  }
-  isExpanded.value = !isExpanded.value;
+  const nextExpanded = !isExpanded.value;
+  callRefs.value.forEach((callComponent) => {
+    callComponent?.collapseAndExpandAll?.(nextExpanded);
+  });
+  isExpanded.value = nextExpanded;
 }
 </script>
 
 <template>
   <div>
-    <div class="field has-addons">
-      <div class="control">
-        <div class="select">
-          <select
-            v-model="filter.selectedEventType"
-            @change="$emit('event-filter-updated', filter.selectedEventType)"
-          >
-            <option selected value="all">All</option>
-            <option value="allocations">Allocations</option>
-            <option value="free">Free</option>
-            <option value="irq-all">IRQ All</option>
-            <option value="irq-allocationa">IRQ Allocations</option>
-            <option value="irq-free">IRQ Free</option>
-          </select>
-        </div>
-      </div>
-      <div class="control has-icons-left is-expanded">
-        <input
-          class="input is-small"
-          type="text"
-          placeholder="Search Function Name"
-          v-model="filter.functionName"
-        />
-        <span class="icon is-small is-left">
+    <div class="callstack-toolbar">
+      <select
+        class="callstack-select"
+        v-model="filter.selectedEventType"
+        aria-label="Event type filter"
+        @change="$emit('event-filter-updated', filter.selectedEventType)"
+      >
+        <option value="all">All</option>
+        <option value="allocations">Allocations</option>
+        <option value="free">Free</option>
+        <option value="irq-all">IRQ All</option>
+        <option value="irq-allocations">IRQ Allocations</option>
+        <option value="irq-free">IRQ Free</option>
+      </select>
+      <div class="callstack-search">
+        <span class="callstack-search-icon" aria-hidden="true">
           <IconSearch />
         </span>
+        <input
+          type="search"
+          placeholder="Search Function Name"
+          aria-label="Search Function Name"
+          v-model="filter.functionName"
+        />
       </div>
-      <div class="control">
-        <button class="button" @click="reverseCallStack">
-          <span class="icon is-small">
-            <IconHistory />
-          </span>
-          <span>Reverse Call Stack</span>
-        </button>
-      </div>
-      <div class="control">
-        <button class="button" @click="collapseOrExpandCalls">
-          <template v-if="isExpanded">
-            <span class="icon is-small">
-              <IconTriangleUp />
-            </span>
-            <span>Collapse All</span>
-          </template>
-          <template v-else>
-            <span class="icon is-small">
-              <IconTriangleDown />
-            </span>
-            <span>Expand All</span>
-          </template>
-        </button>
-      </div>
+      <button type="button" class="callstack-action" @click="reverseCallStack">
+        <span class="callstack-action-icon" aria-hidden="true">
+          <IconHistory />
+        </span>
+        Reverse Call Stack
+      </button>
+      <button
+        type="button"
+        class="callstack-action"
+        @click="collapseOrExpandCalls"
+      >
+        <span class="callstack-action-icon" aria-hidden="true">
+          <IconTriangleUp v-if="isExpanded" />
+          <IconTriangleDown v-else />
+        </span>
+        {{ isExpanded ? "Collapse All" : "Expand All" }}
+      </button>
     </div>
     <div class="columns head">
       <div class="column is-2">
@@ -177,24 +159,119 @@ function collapseOrExpandCalls() {
       <div class="column">Function Name</div>
     </div>
     <div class="scroll-container">
-      <div v-for="(calls, index) in callStack" :key="index" ref="itemRefs">
+      <div v-for="(tree, index) in callTrees" :key="index">
         <calls
-          ref="callRef"
-          v-bind:tree="createTreeFromAddressArray(calls)"
+          ref="callRefs"
+          v-bind:tree="tree"
           :index="index"
           :space="1"
           :total="totalMemory"
         ></calls>
       </div>
     </div>
-    <div class="columns foot">
-      <div class="column is-2">Bytes Used Total</div>
-      <div class="column is-2">Count Total</div>
-      <div class="column">Totals</div>
-    </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
 @use "table" as *;
+
+.callstack-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.callstack-select,
+.callstack-search input,
+.callstack-action {
+  height: 24px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-input-background);
+}
+
+.callstack-select {
+  padding: 0 24px 0 8px;
+  color: var(--vscode-dropdown-foreground);
+  background-color: var(--vscode-dropdown-background);
+  border-color: var(--vscode-dropdown-border, var(--vscode-input-border, transparent));
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg width='16' height='16' viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%238C8C8C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  cursor: pointer;
+}
+
+.callstack-select option {
+  color: var(--vscode-dropdown-foreground);
+  background-color: var(--vscode-dropdown-background);
+}
+
+.callstack-select:focus,
+.callstack-search input:focus,
+.callstack-action:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.callstack-search {
+  position: relative;
+  flex: 1 1 12rem;
+  min-width: 12rem;
+}
+
+.callstack-search-icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  color: var(--vscode-input-placeholderForeground);
+  pointer-events: none;
+}
+
+.callstack-search input {
+  width: 100%;
+  padding: 0 8px 0 28px;
+  color: var(--vscode-input-foreground);
+}
+
+.callstack-search input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.callstack-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 8px;
+  background: var(
+    --vscode-button-secondaryBackground,
+    var(--vscode-button-background)
+  );
+  color: var(
+    --vscode-button-secondaryForeground,
+    var(--vscode-button-foreground)
+  );
+  border: none;
+  cursor: pointer;
+}
+
+.callstack-action:hover {
+  background: var(
+    --vscode-button-secondaryHoverBackground,
+    var(--vscode-button-hoverBackground)
+  );
+}
+
+.callstack-action-icon {
+  display: inline-flex;
+}
 </style>
+

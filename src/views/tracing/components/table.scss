@@ -19,13 +19,25 @@
   height: calc(45vh);
 }
 button,
-select,
-.select,
 .input {
   font-size: 12px;
   color: var(--vscode-foreground);
   background-color: var(--vscode-sideBarSectionHeader-background);
   border-color: transparent;
+}
+
+select,
+.select select {
+  font-size: 12px;
+  color: var(--vscode-dropdown-foreground);
+  background-color: var(--vscode-dropdown-background);
+  border-color: var(--vscode-dropdown-border);
+}
+
+select option,
+.select select option {
+  color: var(--vscode-dropdown-foreground);
+  background-color: var(--vscode-dropdown-background);
 }
 .is-pointer {
   cursor: pointer;
