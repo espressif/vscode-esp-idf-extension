@@ -1414,6 +1414,26 @@
         "category": "ESP-IDF"
       },
       {
+        "command": "espIdf.boardManager.list",
+        "title": "%espIdf.boardManager.list.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.select",
+        "title": "%espIdf.boardManager.select.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.clean",
+        "title": "%espIdf.boardManager.clean.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.configure",
+        "title": "%espIdf.boardManager.configure.title%",
+        "category": "ESP-IDF"
+      },
+      {
         "command": "espIdf.menuconfig.start",
         "title": "%espIdf.menuconfig.start.title%",
         "category": "ESP-IDF"

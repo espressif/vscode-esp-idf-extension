@@ -74,6 +74,7 @@ import { installManagerCommand } from "./eim";
 import { registerQEMUCommands } from "./qemu";
 import { registerOpenOCDCommands } from "./espIdf/openOcd";
 import { registerSetTargetCommand } from "./espIdf/setTarget";
+import { registerBoardManagerCommands } from "./espIdf/boardManager";
 import { registerAppTraceCommands } from "./espIdf/tracing";
 import { registerWelcomePanel } from "./welcome";
 import { registerProjectConfigCommands } from "./project-conf";
@@ -161,6 +162,7 @@ export async function activate(context: ExtensionContext) {
   registerBuildFlashMonitorCommands(context);
   registerMenuconfigCommands(context);
   registerSetTargetCommand(context);
+  registerBoardManagerCommands(context);
   installManagerCommand(context);
   registerWelcomePanel(context);
   registerNewProjectWizardCmd(context);
