@@ -1,0 +1,158 @@
+/*
+ * Project: ESP-IDF VSCode Extension
+ * Copyright 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import * as assert from "assert";
+import { buildBmgrInvocationArgs } from "../../espIdf/boardManager/bmgrArgs";
+import { manifestDeclaresBoardManager } from "../../espIdf/boardManager/manifest";
+import { parseBoardList } from "../../espIdf/boardManager/parseBoardList";
+
+suite("board manager", () => {
+  suite("parseBoardList", () => {
+    test("uses the board name when it is unique and source/name when it is not", () => {
+      const output = [
+        "Found 3 board(s):",
+        "Board Components:",
+        " espressif/esp_boards:",
+        "  [1] esp32_s3_korvo2_v3",
+        "  [2] esp_vocat_1_2",
+        "Customer Boards:",
+        " custom (components/overlays):",
+        "  [3] esp_vocat_1_2",
+        "",
+      ].join("\n");
+
+      const boards = parseBoardList(output);
+      assert.deepStrictEqual(
+        boards.map((board) => ({
+          index: board.index,
+          name: board.name,
+          source: board.source,
+          selector: board.selector,
+        })),
+        [
+          {
+            index: 1,
+            name: "esp32_s3_korvo2_v3",
+            source: "espressif/esp_boards",
+            selector: "esp32_s3_korvo2_v3",
+          },
+          {
+            index: 2,
+            name: "esp_vocat_1_2",
+            source: "espressif/esp_boards",
+            selector: "espressif/esp_boards/esp_vocat_1_2",
+          },
+          {
+            index: 3,
+            name: "esp_vocat_1_2",
+            source: "custom",
+            selector: "custom/esp_vocat_1_2",
+          },
+        ]
+      );
+    });
+
+    test("reads board lines that include a log prefix", () => {
+      const output = [
+        "I (10) board_config_generator: Found 2 board(s):",
+        "I (11) board_config_generator: Board Components:",
+        "I (12) board_config_generator:  espressif/esp_boards:",
+        "I (13) board_config_generator:   [1] esp32_s3_korvo2_v3",
+        "INFO:board_config_generator:   [2] esp32_s3_eye",
+      ].join("\n");
+
+      const boards = parseBoardList(output);
+      assert.deepStrictEqual(
+        boards.map((board) => board.selector),
+        ["esp32_s3_korvo2_v3", "esp32_s3_eye"]
+      );
+      assert.strictEqual(boards[1].source, "espressif/esp_boards");
+    });
+
+    test("returns no boards when the listing has none", () => {
+      assert.deepStrictEqual(
+        parseBoardList("Found 0 board(s):\nNo boards found!"),
+        []
+      );
+    });
+  });
+
+  suite("manifestDeclaresBoardManager", () => {
+    test("accepts a versioned dependency", () => {
+      const manifest = [
+        "dependencies:",
+        "  espressif/esp_board_manager:",
+        '    version: "*"',
+        "    require: public",
+      ].join("\n");
+      assert.strictEqual(manifestDeclaresBoardManager(manifest), true);
+    });
+
+    test("accepts an override_path dependency", () => {
+      const manifest = [
+        "dependencies:",
+        "  espressif/esp_board_manager:",
+        "    override_path: /tmp/esp_board_manager",
+        '    version: "*"',
+      ].join("\n");
+      assert.strictEqual(manifestDeclaresBoardManager(manifest), true);
+    });
+
+    test("rejects a manifest with other dependencies", () => {
+      const manifest = [
+        "dependencies:",
+        "  espressif/esp_boards:",
+        '    version: "*"',
+      ].join("\n");
+      assert.strictEqual(manifestDeclaresBoardManager(manifest), false);
+    });
+
+    test("rejects an empty or invalid manifest", () => {
+      assert.strictEqual(manifestDeclaresBoardManager(""), false);
+      assert.strictEqual(
+        manifestDeclaresBoardManager("dependencies: ["),
+        false
+      );
+    });
+  });
+
+  suite("buildBmgrInvocationArgs", () => {
+    const idfPyPath = "/idf/tools/idf.py";
+    const projectDir = "/proj";
+
+    test("lists boards", () => {
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, ["-l"]),
+        [idfPyPath, "-C", projectDir, "bmgr", "-l"]
+      );
+    });
+
+    test("selects a board", () => {
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, ["-b", "esp_vocat_1_2"]),
+        [idfPyPath, "-C", projectDir, "bmgr", "-b", "esp_vocat_1_2"]
+      );
+    });
+
+    test("cleans generated code", () => {
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, ["-x"]),
+        [idfPyPath, "-C", projectDir, "bmgr", "-x"]
+      );
+    });
+  });
+});
