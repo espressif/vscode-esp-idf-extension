@@ -121,7 +121,7 @@ Build
     * - **idf.cmakeDefines**
       - Object of CMake cache variable name to value, passed to ``idf.py`` as ``-DKEY=VALUE``. Use ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS`` here. An empty object leaves those to ``idf.py``. Scope: Resource.
     * - **idf.buildJobs**
-      - Number of parallel build jobs, passed as ``idf.py -j N``. ``0`` leaves the count to ``idf.py``. Applied on ESP-IDF 6.1 and later. Scope: Resource.
+      - Number of parallel build jobs. On ESP-IDF 6.1 and later the count is the ``IDF_PY_BUILD_JOBS`` environment variable; ``idf.py`` does not accept ``-j``. ``0`` leaves the count to ``idf.py`` unless leftover ``idf.ninjaArgs`` include ``-j``, which the build task still applies. Scope: Resource.
     * - **idf.customExtraVars**
       - Key-value object of environment variables added to extension command processes (e.g. ``IDF_CCACHE_ENABLE``). ``OPENOCD_SCRIPTS`` is ignored here: it always follows the OpenOCD binary of the ESP-IDF setup or **idf.customOpenOCDPath**. Does not modify system environment outside VS Code. Scope: Resource.
     * - **idf.useIDFKconfigStyle**

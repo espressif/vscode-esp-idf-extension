@@ -30,7 +30,13 @@ import {
 import { ExtensionContext, Uri } from "vscode";
 import { ESP } from "../../config";
 import { Logger } from "../../common/logger";
+import { cmakeDefineArgs } from "../../build/cmakeDefineModel";
+import { readCMakeDefines } from "../../build/readCmakeDefines";
 import { parameterToProjectConfigMap } from "../../configuration/idf";
+import {
+  resetIdfConfigurationSource,
+  setIdfConfigurationSource,
+} from "../../configuration/idfConfigurationSource";
 import { ProjectConfigStore } from "../../project-conf/store";
 import { ConfigurePreset } from "../../project-conf/projectConfiguration";
 import {
@@ -123,6 +129,23 @@ suite("Project configuration preset parameters", () => {
     ESP.ProjectConfiguration.store = ProjectConfigStore.init(
       createMockContext()
     );
+    setIdfConfigurationSource({
+      getScoped(_section, _scope, key) {
+        return key === "idf.cmakeDefines" ? {} : undefined;
+      },
+      inspectGlobal() {
+        return undefined;
+      },
+      updateScoped: async () => undefined,
+      updateGlobal: async () => undefined,
+      refreshConfiguration() {
+        return undefined;
+      },
+    });
+  });
+
+  teardown(() => {
+    resetIdfConfigurationSource();
   });
 
   test("no store returns empty so settings are used", () => {
@@ -173,8 +196,10 @@ suite("Project configuration preset parameters", () => {
       },
     });
 
+    assert.deepStrictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), {
+      SDKCONFIG_DEFAULTS: "",
+    });
     // An empty array is truthy, so this is the case that silently breaks the fallback.
-    assert.strictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), "");
     assert.strictEqual(parameterToProjectConfigMap("idf.buildJobs"), "");
     assert.strictEqual(parameterToProjectConfigMap("idf.openOcdConfigs"), "");
     assert.strictEqual(
@@ -195,6 +220,7 @@ suite("Project configuration preset parameters", () => {
       IDF_TARGET: "esp32c3",
       SDKCONFIG: "/tmp/project/mysdkconfig",
       SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.defaults.esp32c3",
+      FOO: "1",
     });
     assert.strictEqual(parameterToProjectConfigMap("idf.buildJobs"), 4);
     assert.strictEqual(
@@ -244,6 +270,75 @@ suite("Project configuration preset parameters", () => {
     const extraVars = parameterToProjectConfigMap("idf.customExtraVars");
     assert.strictEqual(extraVars["MY_VAR"], "my-value");
     assert.strictEqual(extraVars["IDF_TARGET"], "esp32c3");
+  });
+
+  test("preset defines keep workspace entries they do not override", () => {
+    setIdfConfigurationSource({
+      getScoped(_section, _scope, key) {
+        return key === "idf.cmakeDefines"
+          ? { SDKCONFIG: "/ws/sdkconfig", FOO: "workspace" }
+          : undefined;
+      },
+      inspectGlobal() {
+        return undefined;
+      },
+      updateScoped: async () => undefined,
+      updateGlobal: async () => undefined,
+      refreshConfiguration() {
+        return undefined;
+      },
+    });
+    try {
+      selectPreset({
+        name: "partial",
+        cacheVariables: { FOO: "preset" },
+      });
+      assert.deepStrictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), {
+        SDKCONFIG: "/ws/sdkconfig",
+        FOO: "preset",
+      });
+    } finally {
+      resetIdfConfigurationSource();
+    }
+  });
+
+  test("typed and empty preset values are passed to idf.py", () => {
+    setIdfConfigurationSource({
+      getScoped() {
+        return {};
+      },
+      inspectGlobal() {
+        return undefined;
+      },
+      updateScoped: async () => undefined,
+      updateGlobal: async () => undefined,
+      refreshConfiguration() {
+        return undefined;
+      },
+    });
+    try {
+      selectPreset({
+        name: "typed",
+        cacheVariables: {
+          "": "dropped",
+          FEATURE: { type: "BOOL", value: "OFF" },
+          PLAIN_OFF: false,
+          SDKCONFIG_DEFAULTS: "",
+        },
+      });
+      assert.deepStrictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), {
+        FEATURE: { type: "BOOL", value: "OFF" },
+        PLAIN_OFF: "false",
+        SDKCONFIG_DEFAULTS: "",
+      });
+      assert.deepStrictEqual(cmakeDefineArgs(readCMakeDefines()), [
+        "-DFEATURE:BOOL=OFF",
+        "-DPLAIN_OFF=false",
+        "-DSDKCONFIG_DEFAULTS=",
+      ]);
+    } finally {
+      resetIdfConfigurationSource();
+    }
   });
 });
 
@@ -333,6 +428,26 @@ suite("Legacy project configuration migration", () => {
     });
     assert.deepStrictEqual(settings.find((s) => s.type === "tasks").value, {
       preBuild: "echo hi",
+    });
+  });
+
+  test("compiler sdkconfig definitions replace seeded paths", () => {
+    const preset = legacyConfigToConfigurePreset("proj3", {
+      build: {
+        compileArgs: [
+          "-DSDKCONFIG=from-args",
+          "-DIDF_TARGET=esp32s3",
+          "-DFOO=1",
+        ],
+        sdkconfigFilePath: "mycustomsdkconfig",
+      },
+      idfTarget: "esp32",
+    });
+
+    assert.deepStrictEqual(preset.cacheVariables, {
+      IDF_TARGET: "esp32",
+      SDKCONFIG: "from-args",
+      FOO: "1",
     });
   });
 

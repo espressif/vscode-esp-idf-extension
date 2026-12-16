@@ -62,7 +62,10 @@ export class BuildTask {
     }
     const idfPy = join(modifiedEnv.IDF_PATH, "tools", "idf.py");
     const idfVersion = await getEspIdfFromCMake(modifiedEnv.IDF_PATH);
-    const configuredJobs = readParameter("idf.buildJobs", this.currentWorkspace);
+    const configuredJobs = readParameter(
+      "idf.buildJobs",
+      this.currentWorkspace
+    );
     const jobCount =
       typeof configuredJobs === "number" && configuredJobs > 0
         ? configuredJobs
@@ -85,6 +88,9 @@ export class BuildTask {
     if (jobs.notice) {
       Logger.warn(jobs.notice);
     }
+    if (jobs.env?.IDF_PY_BUILD_JOBS) {
+      modifiedEnv.IDF_PY_BUILD_JOBS = jobs.env.IDF_PY_BUILD_JOBS;
+    }
 
     const args = buildIdfPyInvocationArgs({
       idfPyPath: idfPy,
@@ -96,7 +102,6 @@ export class BuildTask {
         "idf.enableCCache",
         this.currentWorkspace
       ) as boolean,
-      jobsArgs: jobs.args,
     });
 
     addProcessTask(

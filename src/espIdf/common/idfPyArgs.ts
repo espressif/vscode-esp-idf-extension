@@ -20,13 +20,16 @@ import { jobCountFromNinjaArgs } from "../../build/buildJobs";
 import { CMakeDefine, cmakeDefineArgs } from "../../build/cmakeDefineModel";
 
 /**
- * `idf.py -j` / `--jobs` and `IDF_PY_BUILD_JOBS` are on ESP-IDF 6.1 and later.
- * Older releases reject `-j` and ignore the variable.
+ * ESP-IDF 6.1 and later do not accept `idf.py -j`. The job count is
+ * `IDF_PY_BUILD_JOBS`, which idf.py forwards to Ninja. Older releases reject
+ * `idf.py -j` and ignore the variable.
  */
 export const IDF_PY_JOBS_MIN_VERSION = "6.1";
 
 export interface NinjaJobsForwarding {
   args: string[];
+  /** Set on the build process when this ESP-IDF release reads the variable. */
+  env?: { IDF_PY_BUILD_JOBS: string };
   /** Why the job count was left off the idf.py command. */
   notice?: string;
 }
@@ -38,13 +41,13 @@ export function idfPyAcceptsJobs(idfVersion: string): boolean {
   );
 }
 
-/** `idf.buildJobs` as `idf.py -j N` when this ESP-IDF release accepts it. */
+/** `idf.buildJobs` as `IDF_PY_BUILD_JOBS` when this ESP-IDF release reads it. */
 export function idfPyJobsFromCount(
   jobs: number,
   idfVersion: string
 ): NinjaJobsForwarding {
   if (idfPyAcceptsJobs(idfVersion)) {
-    return { args: ["-j", String(jobs)] };
+    return { args: [], env: { IDF_PY_BUILD_JOBS: String(jobs) } };
   }
   return {
     args: [],
@@ -53,8 +56,8 @@ export function idfPyJobsFromCount(
 }
 
 /**
- * Leftover `idf.ninjaArgs`. Only a job count is forwarded, and only on
- * ESP-IDF 6.1 and later.
+ * Leftover `idf.ninjaArgs`. Only a job count is forwarded, as
+ * `IDF_PY_BUILD_JOBS` on ESP-IDF 6.1 and later.
  */
 export function ninjaArgsToIdfPy(
   ninjaArgs: string[] | undefined,
@@ -73,7 +76,11 @@ export function ninjaArgsToIdfPy(
     return { args: [], notice: joinNotices(notices) };
   }
   if (idfPyAcceptsJobs(idfVersion)) {
-    return { args: ["-j", String(jobs)], notice: joinNotices(notices) };
+    return {
+      args: [],
+      env: { IDF_PY_BUILD_JOBS: String(jobs) },
+      notice: joinNotices(notices),
+    };
   }
   notices.push(
     `idf.ninjaArgs -j ${jobs} is not applied. This ESP-IDF release does not accept idf.py -j or IDF_PY_BUILD_JOBS.`
@@ -96,20 +103,23 @@ export interface IdfPyInvocation {
   leadingArgs?: string[];
   defines: CMakeDefine[];
   enableCCache: boolean;
-  /** `-j N` already chosen for this ESP-IDF version. */
+  /**
+   * Extra idf.py arguments. The job count is not passed here: ESP-IDF 6.1
+   * reads `IDF_PY_BUILD_JOBS` and does not accept `idf.py -j`.
+   */
   jobsArgs?: string[];
 }
 
 /** Flags stay in front of the subcommand so idf.py callbacks can amend `-D` entries. */
-export function buildIdfPyInvocationArgs(invocation: IdfPyInvocation): string[] {
+export function buildIdfPyInvocationArgs(
+  invocation: IdfPyInvocation
+): string[] {
   const args = [invocation.idfPyPath];
   if (invocation.leadingArgs?.length) {
     args.push(...invocation.leadingArgs);
   }
   args.push("-B", invocation.buildDir);
-  if (invocation.enableCCache) {
-    args.push("--ccache");
-  }
+  args.push(invocation.enableCCache ? "--ccache" : "--no-ccache");
   if (invocation.jobsArgs?.length) {
     args.push(...invocation.jobsArgs);
   }
@@ -121,8 +131,14 @@ export function buildIdfPyInvocationArgs(invocation: IdfPyInvocation): string[] 
   return args;
 }
 
-/** Shell token for classic menuconfig. The value is single-quoted. */
+/**
+ * Shell token for classic menuconfig. The value is single-quoted.
+ * PowerShell escapes an apostrophe by doubling it; POSIX shells use `'\''`.
+ */
 export function shellDefineToken(define: CMakeDefine): string {
-  const quoted = define.value.replace(/'/g, `'\\''`);
+  const quoted =
+    process.platform === "win32"
+      ? define.value.replace(/'/g, "''")
+      : define.value.replace(/'/g, `'\\''`);
   return `-D${define.key}='${quoted}'`;
 }

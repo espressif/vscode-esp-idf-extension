@@ -149,7 +149,7 @@
   "param.monitorEnableTimestamps": "Habilitar marcas de tiempo en Monitor IDF",
   "param.monitorNoReset": "Habilitar bandera de no reinicio en Monitor IDF",
   "param.monitorDelay": "Retraso para iniciar la sesión de depuración después de la ejecución del monitor IDF o al interrumpir la sesión del monitor (ms)",
-  "param.buildJobs": "Número de trabajos de compilación en paralelo, pasado como idf.py -j N. 0 deja el recuento a idf.py. Se aplica en ESP-IDF 6.1 y posteriores.",
+  "param.buildJobs": "Número de trabajos de compilación en paralelo. En ESP-IDF 6.1 y posteriores el recuento es la variable de entorno IDF_PY_BUILD_JOBS; idf.py no acepta -j. 0 deja el recuento a idf.py, salvo que los idf.ninjaArgs heredados incluyan -j, que la tarea de construcción sigue aplicando.",
   "param.notificationMode": "Modo de notificaciones de la extensión ESP-IDF y modo de enfoque de salida.",
   "param.notificationMode.all": "Mostrar notificaciones y enfocar la salida de tareas.",
   "param.notificationMode.notification": "Mostrar notificaciones pero no enfocar la salida de tareas.",

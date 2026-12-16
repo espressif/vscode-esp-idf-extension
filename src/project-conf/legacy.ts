@@ -26,7 +26,10 @@ import {
   ESPIDFSettingType,
 } from "./projectConfiguration";
 import { saveProjectConfFile } from "./presetsWriter";
-import { cmakeDefinesFromCompilerArgs } from "../build/cmakeDefineModel";
+import {
+  assignCompilerDefine,
+  cmakeDefinesFromCompilerArgs,
+} from "../build/cmakeDefineModel";
 
 /**
  * One-shot conversion of the retired esp_idf_project_configuration.json format.
@@ -122,9 +125,7 @@ export function legacyConfigToConfigurePreset(
     cacheVariables.SDKCONFIG = build.sdkconfigFilePath;
   }
   for (const define of cmakeDefinesFromCompilerArgs(build?.compileArgs)) {
-    if (cacheVariables[define.key] === undefined) {
-      cacheVariables[define.key] = define.value;
-    }
+    assignCompilerDefine(cacheVariables, define);
   }
   if (Object.keys(cacheVariables).length) {
     preset.cacheVariables = cacheVariables;

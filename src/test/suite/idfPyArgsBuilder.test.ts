@@ -22,7 +22,9 @@ import {
 } from "../../build/cmakeDefineModel";
 import {
   buildIdfPyInvocationArgs,
+  idfPyJobsFromCount,
   ninjaArgsToIdfPy,
+  shellDefineToken,
 } from "../../espIdf/common/idfPyArgs";
 
 const defines = [
@@ -57,7 +59,7 @@ suite("idf.py arguments", () => {
     ]);
   });
 
-  test("confserver omits optional flags when ccache is off and defines are empty", () => {
+  test("confserver passes --no-ccache when ccache is disabled", () => {
     const args = buildIdfPyInvocationArgs({
       idfPyPath: "/idf.py",
       projectDir: "/project",
@@ -70,6 +72,7 @@ suite("idf.py arguments", () => {
       "/idf.py",
       "-B",
       "/project/build",
+      "--no-ccache",
       "-C",
       "/project",
       "confserver",
@@ -77,7 +80,12 @@ suite("idf.py arguments", () => {
   });
 
   test("build subcommands and partial targets", () => {
-    for (const subcommand of ["build", "app", "bootloader", "partition-table"]) {
+    for (const subcommand of [
+      "build",
+      "app",
+      "bootloader",
+      "partition-table",
+    ]) {
       const args = buildIdfPyInvocationArgs({
         idfPyPath: "/idf/tools/idf.py",
         projectDir: "/project",
@@ -87,36 +95,54 @@ suite("idf.py arguments", () => {
         enableCCache: false,
       });
       assert.strictEqual(args[args.length - 1], subcommand);
-      assert.deepStrictEqual(args.slice(0, 5), [
+      assert.deepStrictEqual(args.slice(0, 6), [
         "/idf/tools/idf.py",
         "-B",
         "/project/build",
+        "--no-ccache",
         "-C",
         "/project",
       ]);
     }
   });
 
-  test("jobs flag is passed on ESP-IDF 6.1 and dropped before that", () => {
+  test("jobs are an environment variable on ESP-IDF 6.1 and dropped before that", () => {
     const current = ninjaArgsToIdfPy(["-j", "4"], "6.1.0");
-    assert.deepStrictEqual(current.args, ["-j", "4"]);
+    assert.deepStrictEqual(current.args, []);
+    assert.deepStrictEqual(current.env, { IDF_PY_BUILD_JOBS: "4" });
     assert.strictEqual(current.notice, undefined);
 
     const attached = ninjaArgsToIdfPy(["-j8"], "6.2.0");
-    assert.deepStrictEqual(attached.args, ["-j", "8"]);
+    assert.deepStrictEqual(attached.env, { IDF_PY_BUILD_JOBS: "8" });
+
+    const fromCount = idfPyJobsFromCount(4, "6.1.0");
+    assert.deepStrictEqual(fromCount.args, []);
+    assert.deepStrictEqual(fromCount.env, { IDF_PY_BUILD_JOBS: "4" });
 
     const older = ninjaArgsToIdfPy(["-j", "4"], "5.4.2");
     assert.deepStrictEqual(older.args, []);
+    assert.strictEqual(older.env, undefined);
     assert.ok(older.notice?.includes("not applied"));
 
     const unknown = ninjaArgsToIdfPy(["-j", "4"], "x.x");
     assert.deepStrictEqual(unknown.args, []);
+    assert.strictEqual(unknown.env, undefined);
   });
 
   test("other ninja flags are not forwarded", () => {
     const result = ninjaArgsToIdfPy(["-v", "-j", "2"], "6.1.0");
-    assert.deepStrictEqual(result.args, ["-j", "2"]);
+    assert.deepStrictEqual(result.args, []);
+    assert.deepStrictEqual(result.env, { IDF_PY_BUILD_JOBS: "2" });
     assert.ok(result.notice?.includes("-v"));
+  });
+
+  test("shell quoting matches the terminal shell", () => {
+    const token = shellDefineToken({ key: "FOO", value: "a'b" });
+    if (process.platform === "win32") {
+      assert.strictEqual(token, "-DFOO='a''b'");
+    } else {
+      assert.strictEqual(token, "-DFOO='a'\\''b'");
+    }
   });
 
   test("set-target keeps preview and the chip after the subcommand", () => {

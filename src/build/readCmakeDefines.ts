@@ -23,6 +23,28 @@ import {
 } from "../configuration/idf";
 import { CMakeDefine, legacySettingsToCmakeDefines } from "./cmakeDefineModel";
 
+function readDefineEntry(
+  rawValue: unknown
+): { value: string; type?: string } | undefined {
+  if (typeof rawValue === "string") {
+    return { value: rawValue };
+  }
+  if (
+    !rawValue ||
+    typeof rawValue !== "object" ||
+    Array.isArray(rawValue) ||
+    typeof (rawValue as { value?: unknown }).value !== "string"
+  ) {
+    return undefined;
+  }
+  const entry = rawValue as { value: string; type?: unknown };
+  const type =
+    typeof entry.type === "string" && entry.type.trim() !== ""
+      ? entry.type
+      : undefined;
+  return type ? { value: entry.value, type } : { value: entry.value };
+}
+
 function normalizeDefines(
   raw: unknown,
   scope?: ConfigurationScope
@@ -33,10 +55,15 @@ function normalizeDefines(
   const defines: CMakeDefine[] = [];
   for (const [key, rawValue] of Object.entries(raw)) {
     const name = key.trim();
-    if (!name || typeof rawValue !== "string") {
+    const entry = readDefineEntry(rawValue);
+    if (!name || !entry) {
       continue;
     }
-    defines.push({ key: name, value: resolveVariables(rawValue, scope) });
+    defines.push({
+      key: name,
+      value: resolveVariables(entry.value, scope),
+      type: entry.type,
+    });
   }
   return defines;
 }
@@ -74,9 +101,8 @@ export function applySdkconfigEnv(
   if (sdkconfig) {
     env.SDKCONFIG = sdkconfig;
   }
-  const defaults = defines.find(
-    (define) => define.key === "SDKCONFIG_DEFAULTS"
-  )?.value;
+  const defaults = defines.find((define) => define.key === "SDKCONFIG_DEFAULTS")
+    ?.value;
   if (defaults) {
     env.SDKCONFIG_DEFAULTS = defaults;
   }

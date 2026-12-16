@@ -52,8 +52,7 @@ import { refreshCurrentIdfConfiguration } from "./prepareEnv";
 export function registerOnDidChangeConfiguration(context: ExtensionContext) {
   context.subscriptions.push(
     workspace.onDidChangeConfiguration(async (e) => {
-      const prevWorkspaceFolderStr =
-        ESP.GlobalConfiguration.store.getSelectedWorkspaceFolderUri();
+      const prevWorkspaceFolderStr = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolderUri();
       const prevWorkspaceFolder = workspace.getWorkspaceFolder(
         Uri.parse(prevWorkspaceFolderStr)
       );
@@ -177,15 +176,16 @@ export function registerOnDidChangeConfiguration(context: ExtensionContext) {
         e.affectsConfiguration("idf.sdkconfigDefaults") ||
         e.affectsConfiguration("idf.cmakeCompilerArgs")
       ) {
-        const envUpdate: NodeJS.ProcessEnv = {};
-        applySdkconfigEnv(envUpdate, readCMakeDefines(prevWorkspaceFolder));
-        if (envUpdate.SDKCONFIG) {
-          updateCurrentIdfEnvVar("SDKCONFIG", envUpdate.SDKCONFIG);
-        }
-        if (envUpdate.SDKCONFIG_DEFAULTS) {
+        const refreshed = prevWorkspaceFolder
+          ? await refreshCurrentIdfConfiguration(prevWorkspaceFolder)
+          : false;
+        if (!refreshed) {
+          const envUpdate: NodeJS.ProcessEnv = {};
+          applySdkconfigEnv(envUpdate, readCMakeDefines(prevWorkspaceFolder));
+          updateCurrentIdfEnvVar("SDKCONFIG", envUpdate.SDKCONFIG ?? "");
           updateCurrentIdfEnvVar(
             "SDKCONFIG_DEFAULTS",
-            envUpdate.SDKCONFIG_DEFAULTS
+            envUpdate.SDKCONFIG_DEFAULTS ?? ""
           );
         }
       } else if (e.affectsConfiguration("idf.enableIdfComponentManager")) {

@@ -37,7 +37,7 @@ function createMockConfiguration(
   inspectData: Record<string, InspectResult>,
   updates: ConfigUpdate[]
 ): WorkspaceConfiguration {
-  return {
+  return ({
     inspect: (key: string) => ({ key, ...inspectData[key] }),
     update: async (
       key: string,
@@ -68,7 +68,7 @@ function createMockConfiguration(
     },
     get: () => undefined,
     has: () => false,
-  } as unknown as WorkspaceConfiguration;
+  } as unknown) as WorkspaceConfiguration;
 }
 
 suite("legacy build setting values", () => {
@@ -89,6 +89,25 @@ suite("legacy build setting values", () => {
       {
         SDKCONFIG: "${workspaceFolder}/sdkconfig.prod",
         SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.prod",
+        FOO: "bar",
+      }
+    );
+  });
+
+  test("compiler sdkconfig definitions replace dedicated settings", () => {
+    assert.deepStrictEqual(
+      legacySettingsToCmakeDefines({
+        sdkconfigFilePath: "sdkconfig.prod",
+        sdkconfigDefaults: ["sdkconfig.defaults"],
+        cmakeCompilerArgs: [
+          "-DSDKCONFIG=from-args",
+          "-DSDKCONFIG_DEFAULTS=",
+          "-DFOO=bar",
+        ],
+      }),
+      {
+        SDKCONFIG: "from-args",
+        SDKCONFIG_DEFAULTS: "",
         FOO: "bar",
       }
     );
@@ -128,14 +147,15 @@ suite("migrateLegacyBuildSettings", () => {
   });
 
   function runWith(
-    inspectData: Record<string, InspectResult>
+    inspectData: Record<string, InspectResult>,
+    folders?: { uri: { fsPath: string }; name: string; index: number }[]
   ): Promise<ConfigUpdate[]> {
     const updates: ConfigUpdate[] = [];
     workspace.getConfiguration = () =>
       createMockConfiguration(inspectData, updates);
     Object.defineProperty(workspace, "workspaceFolders", {
       configurable: true,
-      get: () => undefined,
+      get: () => folders,
     });
     return migrateLegacyBuildSettings().then(() => updates);
   }
@@ -259,6 +279,118 @@ suite("migrateLegacyBuildSettings", () => {
         target: ConfigurationTarget.Global,
       },
     ]);
+  });
+
+  test("workspace sdkconfig keeps inherited compiler arguments", async () => {
+    const updates = await runWith({
+      "idf.cmakeCompilerArgs": { globalValue: ["-DFOO=bar"] },
+      "idf.sdkconfigFilePath": { workspaceValue: "sdkconfig.ws" },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.cmakeDefines",
+        value: { FOO: "bar" },
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.cmakeCompilerArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "sdkconfig.ws", FOO: "bar" },
+        target: ConfigurationTarget.Workspace,
+      },
+      {
+        key: "idf.sdkconfigFilePath",
+        value: undefined,
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+  });
+
+  test("explicit empty compiler args suppress inherited ones", async () => {
+    const updates = await runWith({
+      "idf.cmakeCompilerArgs": {
+        globalValue: ["-DFOO=bar"],
+        workspaceValue: [],
+      },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.cmakeDefines",
+        value: { FOO: "bar" },
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.cmakeCompilerArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.cmakeDefines",
+        value: {},
+        target: ConfigurationTarget.Workspace,
+      },
+      {
+        key: "idf.cmakeCompilerArgs",
+        value: undefined,
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+  });
+
+  test("workspace compiler args replace the inherited array", async () => {
+    const updates = await runWith({
+      "idf.cmakeCompilerArgs": {
+        globalValue: ["-DBAR=1"],
+        workspaceValue: ["-DFOO=2"],
+      },
+    });
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.cmakeDefines"),
+      [
+        {
+          key: "idf.cmakeDefines",
+          value: { BAR: "1" },
+          target: ConfigurationTarget.Global,
+        },
+        {
+          key: "idf.cmakeDefines",
+          value: { FOO: "2" },
+          target: ConfigurationTarget.Workspace,
+        },
+      ]
+    );
+  });
+
+  test("folder empty compiler args suppress inherited ones", async () => {
+    const updates = await runWith(
+      {
+        "idf.cmakeCompilerArgs": {
+          globalValue: ["-DFOO=bar"],
+          workspaceFolderValue: [],
+        },
+      },
+      [{ uri: { fsPath: "/ws" }, name: "ws", index: 0 }]
+    );
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.WorkspaceFolder
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: {},
+        target: ConfigurationTarget.WorkspaceFolder,
+      }
+    );
   });
 
   test("no-ops when the legacy keys are absent", async () => {

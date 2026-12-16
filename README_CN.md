@@ -167,7 +167,7 @@ ESP-IDF 扩展在 VS Code 底部蓝色窗口的状态栏中提供了一系列命
         </tr>
         <tr>
             <td>构建项目</td>
-            <td>使用 <strong>idf.py build</strong> 构建项目，这样组件的 <strong>idf_ext.py</strong> 回调会在 CMake 配置之前运行。额外的 CMake 缓存项（包括 <strong>SDKCONFIG</strong> 和 <strong>SDKCONFIG_DEFAULTS</strong>）来自 <strong>idf.cmakeDefines</strong>。在 ESP-IDF 6.1 及更高版本中，<strong>idf.buildJobs</strong> 会作为 <strong>idf.py -j N</strong> 传入。</td>
+            <td>使用 <strong>idf.py build</strong> 构建项目。在后续构建中，组件的 <strong>idf_ext.py</strong> 回调会在 CMake 之前运行。全新项目的首次构建不会运行这些回调，因为 <strong>project_description.json</strong> 尚不存在，包括在 CMake 之前，因此依赖回调的配置参数在首次配置时可能不同。额外的 CMake 缓存项（包括 <strong>SDKCONFIG</strong> 和 <strong>SDKCONFIG_DEFAULTS</strong>）来自 <strong>idf.cmakeDefines</strong>。在 ESP-IDF 6.1 及更高版本中，<strong>idf.buildJobs</strong> 是环境变量 <strong>IDF_PY_BUILD_JOBS</strong>；<strong>idf.py</strong> 不接受 <strong>-j</strong>。<strong>0</strong> 表示由 <strong>idf.py</strong> 自行决定，除非遗留的 <strong>idf.ninjaArgs</strong> 包含 <strong>-j</strong>，构建任务仍会应用该作业数。</td>
             <td><kbd>⌘</kbd> <kbd>I</kbd> <kbd>B</kbd></td>
             <td><kbd>Ctrl</kbd> <kbd>E</kbd> <kbd>B</kbd></td>
         </tr>

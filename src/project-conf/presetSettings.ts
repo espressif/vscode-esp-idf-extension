@@ -17,7 +17,11 @@
  */
 
 import { ESP } from "../config";
-import { cacheVariablesToDefineMap } from "../build/cmakeDefineModel";
+import {
+  assignCompilerDefine,
+  cacheVariablesToDefineMap,
+  cmakeDefinesFromCompilerArgs,
+} from "../build/cmakeDefineModel";
 import { jobCountFromNinjaArgs } from "../build/buildJobs";
 import {
   ConfigurePreset,
@@ -94,6 +98,14 @@ export function getPresetParameterValue(
       return preset.binaryDir || "";
     case "idf.cmakeDefines": {
       const defines = cacheVariablesToDefineMap(preset.cacheVariables);
+      const compileArgs = getESPIDFSettingValue(preset, "compileArgs");
+      for (const define of cmakeDefinesFromCompilerArgs(
+        Array.isArray(compileArgs)
+          ? compileArgs.filter((arg): arg is string => typeof arg === "string")
+          : undefined
+      )) {
+        assignCompilerDefine(defines, define);
+      }
       return Object.keys(defines).length ? defines : "";
     }
     case "idf.flashBaudRate":

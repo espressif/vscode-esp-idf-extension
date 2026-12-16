@@ -79,47 +79,119 @@ async function clearExplicit(
   await config.update(key, undefined, scope.target);
 }
 
-async function migrateScope(scope: ScopeConfig): Promise<void> {
+type LegacySnapshot = {
+  scope: ScopeConfig;
+  sdkconfigFilePath: unknown;
+  sdkconfigDefaults: unknown;
+  cmakeCompilerArgs: unknown;
+  ninjaArgs: unknown;
+};
+
+function readSnapshot(scope: ScopeConfig): LegacySnapshot {
   const config = getConfigurationForScope(scope);
-  const sdkconfigFilePath = explicitValue(
-    config,
-    "idf.sdkconfigFilePath",
-    scope.property
-  );
-  const sdkconfigDefaults = explicitValue(
-    config,
-    "idf.sdkconfigDefaults",
-    scope.property
-  );
-  const cmakeCompilerArgs = explicitValue(
-    config,
-    "idf.cmakeCompilerArgs",
-    scope.property
-  );
-  const ninjaArgs = explicitValue(config, "idf.ninjaArgs", scope.property);
+  return {
+    scope,
+    sdkconfigFilePath: explicitValue(
+      config,
+      "idf.sdkconfigFilePath",
+      scope.property
+    ),
+    sdkconfigDefaults: explicitValue(
+      config,
+      "idf.sdkconfigDefaults",
+      scope.property
+    ),
+    cmakeCompilerArgs: explicitValue(
+      config,
+      "idf.cmakeCompilerArgs",
+      scope.property
+    ),
+    ninjaArgs: explicitValue(config, "idf.ninjaArgs", scope.property),
+  };
+}
+
+/** Workspace replaces global. A folder replaces workspace, then global. */
+function parentSnapshots(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[]
+): LegacySnapshot[] {
+  if (snapshot.scope.property === "workspaceValue") {
+    return snapshots.filter((item) => item.scope.property === "globalValue");
+  }
+  if (snapshot.scope.property === "workspaceFolderValue") {
+    return [
+      ...snapshots.filter((item) => item.scope.property === "workspaceValue"),
+      ...snapshots.filter((item) => item.scope.property === "globalValue"),
+    ];
+  }
+  return [];
+}
+
+/**
+ * Explicit compiler args at this scope replace the inherited array, including
+ * an empty array. A scope that only sets sdkconfig still keeps the inherited
+ * `-D` entries, because its `idf.cmakeDefines` object replaces the parent one.
+ */
+function compilerArgsForSnapshot(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[]
+): unknown {
+  if (snapshot.cmakeCompilerArgs !== undefined) {
+    return snapshot.cmakeCompilerArgs;
+  }
+  if (
+    snapshot.sdkconfigFilePath === undefined &&
+    snapshot.sdkconfigDefaults === undefined
+  ) {
+    return undefined;
+  }
+  for (const parent of parentSnapshots(snapshot, snapshots)) {
+    if (parent.cmakeCompilerArgs !== undefined) {
+      return parent.cmakeCompilerArgs;
+    }
+  }
+  return undefined;
+}
+
+async function migrateSnapshot(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[]
+): Promise<void> {
+  const scope = snapshot.scope;
+  const config = getConfigurationForScope(scope);
   const hasLegacyDefines =
-    sdkconfigFilePath !== undefined ||
-    sdkconfigDefaults !== undefined ||
-    cmakeCompilerArgs !== undefined;
+    snapshot.sdkconfigFilePath !== undefined ||
+    snapshot.sdkconfigDefaults !== undefined ||
+    snapshot.cmakeCompilerArgs !== undefined;
 
   if (hasLegacyDefines) {
     const defines = legacySettingsToCmakeDefines({
-      sdkconfigFilePath,
-      sdkconfigDefaults,
-      cmakeCompilerArgs,
+      sdkconfigFilePath: snapshot.sdkconfigFilePath,
+      sdkconfigDefaults: snapshot.sdkconfigDefaults,
+      cmakeCompilerArgs: compilerArgsForSnapshot(snapshot, snapshots),
     });
     const existingDefines = explicitValue(
       config,
       "idf.cmakeDefines",
       scope.property
     );
-    if (existingDefines === undefined && Object.keys(defines).length) {
+    const replacesInheritedCompilerArgs =
+      snapshot.cmakeCompilerArgs !== undefined &&
+      scope.property !== "globalValue";
+    const hasDefines = Object.keys(defines).length > 0;
+    if (
+      existingDefines === undefined &&
+      (hasDefines || replacesInheritedCompilerArgs)
+    ) {
       await config.update("idf.cmakeDefines", defines, scope.target);
       Logger.info(
         `Migrated sdkconfig and compiler arguments to idf.cmakeDefines at ${scope.property}`,
         "migrateBuildSettings"
       );
-    } else if (existingDefines !== undefined && Object.keys(defines).length) {
+    } else if (
+      existingDefines !== undefined &&
+      (hasDefines || replacesInheritedCompilerArgs)
+    ) {
       Logger.info(
         `Removed legacy cmake settings; idf.cmakeDefines already set at ${scope.property}`,
         "migrateBuildSettings"
@@ -130,10 +202,12 @@ async function migrateScope(scope: ScopeConfig): Promise<void> {
     }
   }
 
-  if (ninjaArgs !== undefined) {
+  if (snapshot.ninjaArgs !== undefined) {
     const parsed = jobCountFromNinjaArgs(
-      Array.isArray(ninjaArgs)
-        ? ninjaArgs.filter((arg): arg is string => typeof arg === "string")
+      Array.isArray(snapshot.ninjaArgs)
+        ? snapshot.ninjaArgs.filter(
+            (arg): arg is string => typeof arg === "string"
+          )
         : undefined
     );
     const existingJobs = explicitValue(config, "idf.buildJobs", scope.property);
@@ -158,12 +232,13 @@ async function migrateScope(scope: ScopeConfig): Promise<void> {
 
 /** Copies retired build settings into `idf.cmakeDefines` and `idf.buildJobs`. */
 export async function migrateLegacyBuildSettings(): Promise<void> {
-  for (const scope of getScopeConfigs()) {
+  const snapshots = getScopeConfigs().map(readSnapshot);
+  for (const snapshot of snapshots) {
     try {
-      await migrateScope(scope);
+      await migrateSnapshot(snapshot, snapshots);
     } catch (error) {
       Logger.error(
-        `Failed to migrate build settings at ${scope.property}`,
+        `Failed to migrate build settings at ${snapshot.scope.property}`,
         error as Error,
         "migrateBuildSettings"
       );

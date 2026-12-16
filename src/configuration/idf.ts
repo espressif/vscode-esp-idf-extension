@@ -71,7 +71,40 @@ export function parameterToProjectConfigMap(
       }) ?? {};
     return { ...settingsVars, ...getPresetCustomExtraVars(currentProjectConf) };
   }
+  if (param === "idf.cmakeDefines") {
+    return mergePresetCmakeDefines(scope, currentProjectConf);
+  }
   return getPresetParameterValue(param, currentProjectConf);
+}
+
+/**
+ * Preset cache entries win on matching keys, including an explicit empty string.
+ * Workspace entries the preset does not set stay available.
+ */
+function mergePresetCmakeDefines(
+  scope: ConfigurationScope | undefined,
+  preset: ConfigurePreset
+): { [key: string]: unknown } | "" {
+  const presetDefines = getPresetParameterValue("idf.cmakeDefines", preset);
+  if (
+    !presetDefines ||
+    typeof presetDefines !== "object" ||
+    Array.isArray(presetDefines)
+  ) {
+    return "";
+  }
+  const settingsDefines = getIdfConfigurationSource().getScoped(
+    "",
+    scope,
+    "idf.cmakeDefines"
+  );
+  const settings =
+    settingsDefines &&
+    typeof settingsDefines === "object" &&
+    !Array.isArray(settingsDefines)
+      ? (settingsDefines as { [key: string]: unknown })
+      : {};
+  return { ...settings, ...presetDefines };
 }
 
 export type ParameterValue =

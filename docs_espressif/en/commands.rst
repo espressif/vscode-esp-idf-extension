@@ -21,7 +21,7 @@ All commands start with ``ESP-IDF:``.
    * - Build, Flash and Start a Monitor on Your Device
      - Build the project, write binaries program to device and start a monitor terminal with a single command. Similar to ``idf.py build flash monitor``.
    * - Build Your Project
-     - Build the project with ``idf.py build`` (or ``idf.py app``, ``idf.py bootloader``, ``idf.py partition-table``). That runs component ``idf_ext.py`` callbacks in the same process that configures CMake. Extra CMake cache entries, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``, come from **idf.cmakeDefines**. **idf.buildJobs** is passed as ``idf.py -j N`` on ESP-IDF 6.1 and later.
+     - Build the project with ``idf.py build`` (or ``idf.py app``, ``idf.py bootloader``, ``idf.py partition-table``). On later builds, component ``idf_ext.py`` callbacks run before CMake. On the first build of a fresh project, those callbacks do not run because ``project_description.json`` is not available yet, including before CMake, so callback-dependent configuration arguments may differ on that first configuration. Extra CMake cache entries, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``, come from **idf.cmakeDefines**. On ESP-IDF 6.1 and later, **idf.buildJobs** is the ``IDF_PY_BUILD_JOBS`` environment variable; ``idf.py`` does not accept ``-j``. ``0`` leaves the count to ``idf.py`` unless leftover ``idf.ninjaArgs`` include ``-j``, which the build task still applies.
    * - Clear eFuse Summary
      - Clear the eFuse Summary tree from ESP Explorer EFUSEEXPLORER.
    * - Clear ESP-IDF Search Results

@@ -15,11 +15,16 @@
  * limitations under the License.
  */
 
-/** One CMake cache entry passed to idf.py as `-DKEY=VALUE`. */
+/** One CMake cache entry passed to idf.py as `-DKEY=VALUE` or `-DKEY:TYPE=VALUE`. */
 export interface CMakeDefine {
   key: string;
   value: string;
+  /** Present when a preset cache entry stored a CMake type. */
+  type?: string;
 }
+
+/** A preset or setting value. Typed preset entries keep `{ value, type }`. */
+export type CMakeDefineMapValue = string | { value: string; type?: string };
 
 /**
  * Cache entries idf.py writes itself inside ensure_build_directory.
@@ -34,28 +39,86 @@ export const CMAKE_DEFINES_OWNED_BY_IDF_PY = new Set([
 export function cmakeDefineArgs(defines: CMakeDefine[]): string[] {
   return defines
     .filter((define) => define.key.trim() !== "")
-    .map((define) => `-D${define.key}=${define.value}`);
+    .map((define) =>
+      define.type
+        ? `-D${define.key}:${define.type}=${define.value}`
+        : `-D${define.key}=${define.value}`
+    );
 }
 
-/** Preset `cacheVariables` in the same shape as the `idf.cmakeDefines` setting. */
+/**
+ * Preset `cacheVariables` in the same shape as `idf.cmakeDefines`.
+ * An empty string is kept so an explicit preset value can override the workspace.
+ * A typed entry (`{ value, type }`) keeps its type instead of becoming `"[object Object]"`.
+ */
 export function cacheVariablesToDefineMap(cacheVariables?: {
   [key: string]: unknown;
-}): { [key: string]: string } {
-  const defines: { [key: string]: string } = {};
+}): { [key: string]: CMakeDefineMapValue } {
+  const defines: { [key: string]: CMakeDefineMapValue } = {};
   if (!cacheVariables) {
     return defines;
   }
   for (const [key, raw] of Object.entries(cacheVariables)) {
-    if (raw === undefined || raw === null) {
+    if (key.trim() === "") {
       continue;
     }
-    const value = String(raw);
-    if (key.trim() === "" || value === "") {
+    const value = cacheVariableMapValue(raw);
+    if (value === undefined) {
       continue;
     }
     defines[key] = value;
   }
   return defines;
+}
+
+function cacheVariableMapValue(raw: unknown): CMakeDefineMapValue | undefined {
+  if (
+    typeof raw === "string" ||
+    typeof raw === "boolean" ||
+    typeof raw === "number"
+  ) {
+    return String(raw);
+  }
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    Array.isArray(raw) ||
+    !("value" in raw)
+  ) {
+    return undefined;
+  }
+  const entry = raw as { value?: unknown; type?: unknown };
+  if (
+    typeof entry.value !== "string" &&
+    typeof entry.value !== "boolean" &&
+    typeof entry.value !== "number"
+  ) {
+    return undefined;
+  }
+  const value = String(entry.value);
+  if (typeof entry.type === "string" && entry.type.trim() !== "") {
+    return { value, type: entry.type };
+  }
+  return value;
+}
+
+const COMPILER_OVERRIDE_KEYS = new Set(["SDKCONFIG", "SDKCONFIG_DEFAULTS"]);
+
+/**
+ * Compiler `-D` entries fill keys that are not already set.
+ * `SDKCONFIG` and `SDKCONFIG_DEFAULTS` are the exception: an explicit compiler
+ * definition replaces the seeded dedicated setting.
+ */
+export function assignCompilerDefine(
+  defines: { [key: string]: any },
+  define: CMakeDefine
+): void {
+  if (
+    COMPILER_OVERRIDE_KEYS.has(define.key) ||
+    defines[define.key] === undefined
+  ) {
+    defines[define.key] = define.value;
+  }
 }
 
 /**
@@ -88,9 +151,7 @@ export function legacySettingsToCmakeDefines(input: {
       )
     : undefined;
   for (const define of cmakeDefinesFromCompilerArgs(compilerArgs)) {
-    if (defines[define.key] === undefined) {
-      defines[define.key] = define.value;
-    }
+    assignCompilerDefine(defines, define);
   }
   return defines;
 }

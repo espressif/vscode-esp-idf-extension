@@ -121,7 +121,7 @@ Visual Studio Code 允许你在不同级别配置设置：**全局（用户设�
     * - **idf.cmakeDefines**
       - CMake 缓存变量名到值的对象，以 ``-DKEY=VALUE`` 传给 ``idf.py``。``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS`` 写在这里。对象为空时由 ``idf.py`` 自行决定。作用域：Resource。
     * - **idf.buildJobs**
-      - 并行构建作业数，以 ``idf.py -j N`` 传入。``0`` 表示由 ``idf.py`` 自行决定。从 ESP-IDF 6.1 起生效。作用域：Resource。
+      - 并行构建作业数。从 ESP-IDF 6.1 起，该数值通过环境变量 ``IDF_PY_BUILD_JOBS`` 传入；``idf.py`` 不接受 ``-j``。``0`` 表示由 ``idf.py`` 自行决定，除非遗留的 ``idf.ninjaArgs`` 包含 ``-j``，构建任务仍会应用该作业数。作用域：Resource。
     * - **idf.customExtraVars**
       - 键值对象，将环境变量加入扩展命令进程（如 ``IDF_CCACHE_ENABLE``）。此处的 ``OPENOCD_SCRIPTS`` 会被忽略：它始终取自 ESP-IDF 设置或 **idf.customOpenOCDPath** 指定的 OpenOCD 可执行文件。不修改 VS Code 外的系统环境。作用域：Resource。
     * - **idf.useIDFKconfigStyle**
