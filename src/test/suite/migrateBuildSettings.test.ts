@@ -1,0 +1,271 @@
+/*
+ * Project: ESP-IDF VSCode Extension
+ * Copyright 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+
+import * as assert from "assert";
+import { resolve } from "path";
+import {
+  ConfigurationTarget,
+  ExtensionContext,
+  WorkspaceConfiguration,
+  workspace,
+} from "vscode";
+import { jobCountFromNinjaArgs } from "../../build/buildJobs";
+import { legacySettingsToCmakeDefines } from "../../build/cmakeDefineModel";
+import { Logger } from "../../common/logger";
+import { migrateLegacyBuildSettings } from "../../configuration/migrateBuildSettings";
+import { createMockMemento } from "../mockUtils";
+
+type InspectResult = {
+  defaultValue?: unknown;
+  globalValue?: unknown;
+  workspaceValue?: unknown;
+  workspaceFolderValue?: unknown;
+};
+
+type ConfigUpdate = {
+  key: string;
+  value: unknown;
+  target?: ConfigurationTarget;
+};
+
+function createMockConfiguration(
+  inspectData: Record<string, InspectResult>,
+  updates: ConfigUpdate[]
+): WorkspaceConfiguration {
+  return {
+    inspect: (key: string) => ({ key, ...inspectData[key] }),
+    update: async (
+      key: string,
+      value: unknown,
+      target?: ConfigurationTarget
+    ) => {
+      updates.push({ key, value, target });
+      const entry = inspectData[key] ?? (inspectData[key] = {});
+      if (target === ConfigurationTarget.Global) {
+        if (value === undefined) {
+          delete entry.globalValue;
+        } else {
+          entry.globalValue = value;
+        }
+      } else if (target === ConfigurationTarget.Workspace) {
+        if (value === undefined) {
+          delete entry.workspaceValue;
+        } else {
+          entry.workspaceValue = value;
+        }
+      } else if (target === ConfigurationTarget.WorkspaceFolder) {
+        if (value === undefined) {
+          delete entry.workspaceFolderValue;
+        } else {
+          entry.workspaceFolderValue = value;
+        }
+      }
+    },
+    get: () => undefined,
+    has: () => false,
+  } as unknown as WorkspaceConfiguration;
+}
+
+suite("legacy build setting values", () => {
+  test("copies sdkconfig settings and user -D entries", () => {
+    assert.deepStrictEqual(
+      legacySettingsToCmakeDefines({
+        sdkconfigFilePath: "${workspaceFolder}/sdkconfig.prod",
+        sdkconfigDefaults: ["sdkconfig.defaults", "sdkconfig.prod"],
+        cmakeCompilerArgs: [
+          "-G",
+          "Ninja",
+          "-DPYTHON_DEPS_CHECKED=1",
+          "-DESP_PLATFORM=1",
+          "-DCCACHE_ENABLE=1",
+          "-DFOO=bar",
+        ],
+      }),
+      {
+        SDKCONFIG: "${workspaceFolder}/sdkconfig.prod",
+        SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.prod",
+        FOO: "bar",
+      }
+    );
+  });
+
+  test("reads -j, -jN, and --jobs and drops other ninja flags", () => {
+    assert.deepStrictEqual(jobCountFromNinjaArgs(["-j", "8", "-v"]), {
+      jobs: 8,
+      ignored: ["-v"],
+    });
+    assert.strictEqual(jobCountFromNinjaArgs(["-j4"]).jobs, 4);
+    assert.strictEqual(jobCountFromNinjaArgs(["--jobs", "3"]).jobs, 3);
+    assert.strictEqual(jobCountFromNinjaArgs(["-v"]).jobs, undefined);
+  });
+});
+
+suite("migrateLegacyBuildSettings", () => {
+  const originalGetConfiguration = workspace.getConfiguration;
+  const originalWorkspaceFolders = workspace.workspaceFolders;
+
+  suiteSetup(() => {
+    Logger.init({
+      extensionPath: resolve(__dirname, "..", "..", ".."),
+      asAbsolutePath: (filename: string) =>
+        resolve(__dirname, "..", "..", "..", filename),
+      workspaceState: createMockMemento(),
+      globalState: createMockMemento(),
+    } as ExtensionContext);
+  });
+
+  teardown(() => {
+    workspace.getConfiguration = originalGetConfiguration;
+    Object.defineProperty(workspace, "workspaceFolders", {
+      configurable: true,
+      get: () => originalWorkspaceFolders,
+    });
+  });
+
+  function runWith(
+    inspectData: Record<string, InspectResult>
+  ): Promise<ConfigUpdate[]> {
+    const updates: ConfigUpdate[] = [];
+    workspace.getConfiguration = () =>
+      createMockConfiguration(inspectData, updates);
+    Object.defineProperty(workspace, "workspaceFolders", {
+      configurable: true,
+      get: () => undefined,
+    });
+    return migrateLegacyBuildSettings().then(() => updates);
+  }
+
+  test("writes cmake defines and removes the old keys", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigFilePath": {
+        globalValue: "${workspaceFolder}/sdkconfig.prod",
+      },
+      "idf.sdkconfigDefaults": {
+        globalValue: ["sdkconfig.defaults", "sdkconfig.prod"],
+      },
+      "idf.cmakeCompilerArgs": {
+        globalValue: ["-G", "Ninja", "-DFOO=bar"],
+      },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.cmakeDefines",
+        value: {
+          SDKCONFIG: "${workspaceFolder}/sdkconfig.prod",
+          SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.prod",
+          FOO: "bar",
+        },
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.sdkconfigFilePath",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.sdkconfigDefaults",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.cmakeCompilerArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("does not overwrite an existing idf.cmakeDefines", async () => {
+    const updates = await runWith({
+      "idf.cmakeDefines": { globalValue: { SDKCONFIG: "keep" } },
+      "idf.sdkconfigFilePath": { globalValue: "other" },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.sdkconfigFilePath",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("removes compiler args that contribute no cache entries", async () => {
+    const updates = await runWith({
+      "idf.cmakeCompilerArgs": {
+        globalValue: ["-G", "Ninja", "-DESP_PLATFORM=1", "-DCCACHE_ENABLE=1"],
+      },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.cmakeCompilerArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("writes the job count and removes idf.ninjaArgs", async () => {
+    const updates = await runWith({
+      "idf.ninjaArgs": { globalValue: ["-j", "8", "-v"] },
+      "idf.buildJobs": { defaultValue: 0 },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.buildJobs",
+        value: 8,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("removes ninja args that have no job count", async () => {
+    const updates = await runWith({
+      "idf.ninjaArgs": { globalValue: ["-v"] },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("does not overwrite an existing idf.buildJobs", async () => {
+    const updates = await runWith({
+      "idf.buildJobs": { globalValue: 4 },
+      "idf.ninjaArgs": { globalValue: ["-j", "8"] },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("no-ops when the legacy keys are absent", async () => {
+    const updates = await runWith({
+      "idf.cmakeDefines": { defaultValue: {} },
+      "idf.buildJobs": { defaultValue: 0 },
+    });
+    assert.deepStrictEqual(updates, []);
+  });
+});

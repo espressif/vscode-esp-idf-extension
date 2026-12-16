@@ -167,7 +167,7 @@ ESP-IDF 扩展在 VS Code 底部蓝色窗口的状态栏中提供了一系列命
         </tr>
         <tr>
             <td>构建项目</td>
-            <td>使用 <strong>CMake</strong> 和 <strong>Ninja-build</strong> 来构建项目，具体说明请参见 <a href="https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32/api-guides/build-system.html#cmake">ESP-IDF 构建系统直接使用 CMake</a>。若想修改构建任务的行为，可以在配置 Cmake 时使用 <strong>idf.cmakeCompilerArgs</strong> 命令，或在配置 Ninja 时使用 <strong>idf.ninjaArgs</strong> 命令。例如，可以使用 <strong>[-j N]</strong> 来设置并行作业数，其中 N 是并行作业的数量。</td>
+            <td>使用 <strong>idf.py build</strong> 构建项目，这样组件的 <strong>idf_ext.py</strong> 回调会在 CMake 配置之前运行。额外的 CMake 缓存项（包括 <strong>SDKCONFIG</strong> 和 <strong>SDKCONFIG_DEFAULTS</strong>）来自 <strong>idf.cmakeDefines</strong>。在 ESP-IDF 6.1 及更高版本中，<strong>idf.buildJobs</strong> 会作为 <strong>idf.py -j N</strong> 传入。</td>
             <td><kbd>⌘</kbd> <kbd>I</kbd> <kbd>B</kbd></td>
             <td><kbd>Ctrl</kbd> <kbd>E</kbd> <kbd>B</kbd></td>
         </tr>

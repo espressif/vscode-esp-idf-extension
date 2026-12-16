@@ -21,7 +21,7 @@
    * - 构建、烧录项目并监视设备
      - 此命令可用于构建项目、将二进制程序写入设备，并启动监视终端，效果类似于 ``idf.py build flash monitor``。
    * - 构建项目
-     - 使用 ``CMake`` 和 ``Ninja-build`` 来构建项目，具体说明请参见 `ESP-IDF 构建系统直接使用 CMake <https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32/api-guides/build-system.html#cmake>`_。若想修改构建任务的行为，可以在配置 Cmake 时使用 **idf.cmakeCompilerArgs** 命令，或在配置 Ninja 时使用 **idf.ninjaArgs** 命令。例如，可以使用 **[-j N]** 来设置并行作业数，其中 N 是并行作业的数量。
+     - 使用 ``idf.py build``（或 ``idf.py app``、``idf.py bootloader``、``idf.py partition-table``）构建项目。组件的 ``idf_ext.py`` 回调与 CMake 配置在同一进程中运行。额外的 CMake 缓存项（包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）来自 **idf.cmakeDefines**。在 ESP-IDF 6.1 及更高版本中，**idf.buildJobs** 会作为 ``idf.py -j N`` 传入。
    * - 清除 eFuse 摘要
      - 从 ESP-IDF 资源管理器的 EFUSEEXPLORER 中清除 eFuse 摘要集。
    * - 清除 ESP-IDF 搜索结果

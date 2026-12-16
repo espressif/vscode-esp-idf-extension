@@ -42,7 +42,7 @@
 
 通过该扩展的设置，可以修改默认的构建路径 (``/path/to/esp-project/build``)、sdkconfig 文件路径以及 ``sdkconfig.defaults`` 文件路径。
 
-在此扩展中，你可以通过 ``idf.buildPath`` 配置项定义构建目录，以及通过 ``idf.sdkconfigDefaults`` 配置项定义 sdkconfig 默认文件列表。扩展的构建命令将使用这些定义好的值。
+在此扩展中，你可以通过 ``idf.buildPath`` 配置项定义构建目录，并通过 ``idf.cmakeDefines`` 定义 ``SDKCONFIG``、``SDKCONFIG_DEFAULTS`` 等 CMake 缓存项。构建命令会把这些项作为 ``-D`` 参数传给 ``idf.py``。
 
 例如，要为产品 1 创建配置：
 
@@ -55,21 +55,23 @@
         {
         // ...
         "idf.buildPath": "${workspaceFolder}/build_prod1",
-        "idf.sdkconfigDefaults": ["sdkconfig.prod_common", "sdkconfig.prod1"]
+        "idf.cmakeDefines": {
+            "SDKCONFIG_DEFAULTS": "sdkconfig.prod_common;sdkconfig.prod1"
+        }
         // ...
         }
 
 3.  通过 ``ESP-IDF：构建项目`` 命令构建项目。
 
-4.  生成的文件会存放在 ``<your-project>/build_prod1`` 中，SDK 配置编辑器使用的 sdkconfig 文件路径为 ``<your-project>/build_prod1/sdkconfig``。
+4.  生成的文件会存放在 ``<your-project>/build_prod1`` 中。未设置 ``SDKCONFIG`` 时，``idf.py`` 使用 ``<your-project>/sdkconfig``。
 
     .. note::
 
-        ESP-IDF CMake 多配置示例在 ``CMakeLists.txt`` 文件中定义了 sdkconfig 路径，这会导致 ``idf.sdkconfigFilePath`` **无效**。
+        ESP-IDF CMake 多配置示例在 ``CMakeLists.txt`` 文件中定义了 sdkconfig 路径，这会覆盖 ``idf.cmakeDefines`` 中的 ``SDKCONFIG`` 项。
 
 5.  修改步骤 2 中的值，即可为不同产品和配置创建不同的构建。
 
-使用 ``ESP-IDF: SDK Configuration Editor`` 命令，你可以通过 ``Build Directory Path`` 指定构建目录，通过 ``SDKConfig File Path`` 指定 SDKConfig 文件的位置，并通过 ``SDKConfig Defaults`` 指定默认配置文件，从而在所设定路径下生成 SDKConfig 文件。
+``idf.buildPath`` 选择构建目录。``idf.cmakeDefines`` 选择 sdkconfig 文件（``SDKCONFIG``）以及 ``idf.py`` 创建 ``sdkconfig`` 时使用的默认文件（``SDKCONFIG_DEFAULTS``）。
 
 
 为多个构建配置扩展
@@ -90,16 +92,12 @@
 
    * - 扩展设置
      - CMakePresets 中的位置
-   * - **idf.cmakeCompilerArgs**
-     - ``vendor["espressif/vscode-esp-idf"].settings`` (type: ``compileArgs``)
-   * - **idf.ninjaArgs**
-     - ``vendor["espressif/vscode-esp-idf"].settings`` (type: ``ninjaArgs``)
+   * - **idf.cmakeDefines**
+     - ``cacheVariables``（每一项都会作为 ``-DKEY=VALUE`` 传给 ``idf.py``，包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）
+   * - **idf.buildJobs**
+     - ``vendor["espressif/vscode-esp-idf"].settings``（type: ``ninjaArgs``，读取其中的 ``-j`` 数量）。从 ESP-IDF 6.1 起生效。
    * - **idf.buildPath**
      - ``binaryDir``
-   * - **idf.sdkconfigFilePath**
-     - ``cacheVariables.SDKCONFIG``
-   * - **idf.sdkconfigDefaults**
-     - ``cacheVariables.SDKCONFIG_DEFAULTS`` （分号分隔的字符串）
    * - **idf.customExtraVars**
      - ``environment`` （IDF_TARGET 在 ``cacheVariables.IDF_TARGET`` 中）
    * - **idf.flashBaudRate**
@@ -161,10 +159,6 @@
             "espressif/vscode-esp-idf": {
               "schemaVersion": 1,
               "settings": [
-                {
-                  "type": "compileArgs",
-                  "value": []
-                },
                 {
                   "type": "ninjaArgs",
                   "value": []
@@ -322,16 +316,12 @@
 
    * - 扩展设置
      - CMakePresets 中的位置
-   * - **idf.cmakeCompilerArgs**
-     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]``，其中 ``type == "compileArgs"``
-   * - **idf.ninjaArgs**
-     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]``，其中 ``type == "ninjaArgs"``
+   * - **idf.cmakeDefines**
+     - ``configurePresets[].cacheVariables``（每一项都会作为 ``-DKEY=VALUE`` 传给 ``idf.py``，包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）
+   * - **idf.buildJobs**
+     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]``，其中 ``type == "ninjaArgs"``（读取其中的 ``-j`` 数量）。从 ESP-IDF 6.1 起生效。
    * - **idf.buildPath**
      - ``configurePresets[].binaryDir``
-   * - **idf.sdkconfigFilePath**
-     - ``configurePresets[].cacheVariables.SDKCONFIG``
-   * - **idf.sdkconfigDefaults**
-     - ``configurePresets[].cacheVariables.SDKCONFIG_DEFAULTS`` （分号分隔的字符串）
    * - **idf.customExtraVars**
      - ``configurePresets[].environment`` （IDF_TARGET 在 ``cacheVariables.IDF_TARGET`` 中）
    * - **idf.flashBaudRate**
@@ -489,9 +479,10 @@ ESP-IDF 项目的开发和发布配置文件
    - ``build.buildDirectoryPath`` → ``binaryDir``
    - ``build.sdkconfigFilePath`` → ``cacheVariables.SDKCONFIG``
    - ``build.sdkconfigDefaults`` （数组） → ``cacheVariables.SDKCONFIG_DEFAULTS`` （分号分隔的字符串）
+   - 形如 ``-DKEY=VALUE`` 的 ``build.compileArgs`` 项 → ``cacheVariables``，不包括 ``PYTHON_DEPS_CHECKED``、``ESP_PLATFORM`` 和 ``CCACHE_ENABLE``
    - ``idfTarget`` → ``cacheVariables.IDF_TARGET``
    - ``env`` → ``environment``
-   - 所有其他设置（compileArgs、ninjaArgs、flashBaudRate、monitorBaudRate、openOCD、tasks） → ``vendor["espressif/vscode-esp-idf"].settings`` 数组
+   - 其他设置（ninjaArgs、flashBaudRate、monitorBaudRate、openOCD、tasks） → ``vendor["espressif/vscode-esp-idf"].settings`` 数组
 
 2. 按照上述示例中的结构创建 ``CMakePresets.json`` 文件。
 3. 将旧格式中的每个配置文件转换为新格式。

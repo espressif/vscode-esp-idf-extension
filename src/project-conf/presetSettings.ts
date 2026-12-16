@@ -17,6 +17,8 @@
  */
 
 import { ESP } from "../config";
+import { cacheVariablesToDefineMap } from "../build/cmakeDefineModel";
+import { jobCountFromNinjaArgs } from "../build/buildJobs";
 import {
   ConfigurePreset,
   ESPIDFSettings,
@@ -79,18 +81,21 @@ export function getPresetParameterValue(
     return "";
   }
   switch (param) {
-    case "idf.cmakeCompilerArgs":
-      return orEmpty(getESPIDFSettingValue(preset, "compileArgs"));
-    case "idf.ninjaArgs":
-      return orEmpty(getESPIDFSettingValue(preset, "ninjaArgs"));
+    case "idf.buildJobs": {
+      const ninjaArgs = getESPIDFSettingValue(preset, "ninjaArgs");
+      const jobs = jobCountFromNinjaArgs(
+        Array.isArray(ninjaArgs)
+          ? ninjaArgs.filter((arg): arg is string => typeof arg === "string")
+          : undefined
+      ).jobs;
+      return jobs || "";
+    }
     case "idf.buildPath":
       return preset.binaryDir || "";
-    case "idf.sdkconfigDefaults": {
-      const sdkconfigDefaults = preset.cacheVariables?.SDKCONFIG_DEFAULTS;
-      return sdkconfigDefaults ? sdkconfigDefaults.split(";") : "";
+    case "idf.cmakeDefines": {
+      const defines = cacheVariablesToDefineMap(preset.cacheVariables);
+      return Object.keys(defines).length ? defines : "";
     }
-    case "idf.sdkconfigFilePath":
-      return preset.cacheVariables?.SDKCONFIG || "";
     case "idf.flashBaudRate":
       return orEmpty(getESPIDFSettingValue(preset, "flashBaudRate"));
     case "idf.monitorBaudRate":

@@ -29,6 +29,7 @@ import {
   updateOpenOcdAdapterStatusBarItem,
 } from "../statusBar";
 import { readParameter } from "../configuration/idf";
+import { applySdkconfigEnv, readCMakeDefines } from "../build/readCmakeDefines";
 import {
   getIdfTargetFromSdkconfig,
   setCCppPropertiesJsonCompileCommands,
@@ -170,13 +171,22 @@ export function registerOnDidChangeConfiguration(context: ExtensionContext) {
         coverageRendererSettingsAffected(e, prevWorkspaceFolder?.uri)
       ) {
         espIdfCoverageRenderer.refreshOptionsFromWorkspace();
-      } else if (e.affectsConfiguration("idf.sdkconfigFilePath")) {
-        const sdkconfigFilePath = readParameter(
-          "idf.sdkconfigFilePath",
-          prevWorkspaceFolder
-        ) as string;
-        if (sdkconfigFilePath) {
-          updateCurrentIdfEnvVar("SDKCONFIG", sdkconfigFilePath);
+      } else if (
+        e.affectsConfiguration("idf.cmakeDefines") ||
+        e.affectsConfiguration("idf.sdkconfigFilePath") ||
+        e.affectsConfiguration("idf.sdkconfigDefaults") ||
+        e.affectsConfiguration("idf.cmakeCompilerArgs")
+      ) {
+        const envUpdate: NodeJS.ProcessEnv = {};
+        applySdkconfigEnv(envUpdate, readCMakeDefines(prevWorkspaceFolder));
+        if (envUpdate.SDKCONFIG) {
+          updateCurrentIdfEnvVar("SDKCONFIG", envUpdate.SDKCONFIG);
+        }
+        if (envUpdate.SDKCONFIG_DEFAULTS) {
+          updateCurrentIdfEnvVar(
+            "SDKCONFIG_DEFAULTS",
+            envUpdate.SDKCONFIG_DEFAULTS
+          );
         }
       } else if (e.affectsConfiguration("idf.enableIdfComponentManager")) {
         const enableIdfComponentManager = readParameter(

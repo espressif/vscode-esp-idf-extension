@@ -20,7 +20,10 @@ import { ExtensionContext, Uri } from "vscode";
 import { join } from "path";
 import { addProcessTask, TaskManager } from "../../taskManager/taskManager";
 import { getCurrentIdfConfiguration, getVirtualEnvPythonPath } from "../../configuration/env";
-import { buildIdfPyConfigSubcommandArgs } from "../common/idfPySubCmdBuilder";
+import { readParameter } from "../../configuration/idf";
+import { getIdfBuildPath } from "../../configuration/workspace";
+import { readCMakeDefines } from "../../build/readCmakeDefines";
+import { buildIdfPyInvocationArgs } from "../common/idfPyArgs";
 import { withProgressWrapper } from "../../common/withProgressWrapper";
 import { registerIDFCommand } from "../../common/registerCommand";
 import { openFolderCheck } from "../../common/PreCheck";
@@ -36,11 +39,14 @@ export async function addIdfReconfigureTask(workspace: Uri) {
 
   const modifiedEnv = getCurrentIdfConfiguration();
   const idfPy = join(modifiedEnv["IDF_PATH"], "tools", "idf.py");
-  const reconfigureArgs = buildIdfPyConfigSubcommandArgs(
-    idfPy,
-    "reconfigure",
-    workspace
-  );
+  const reconfigureArgs = buildIdfPyInvocationArgs({
+    idfPyPath: idfPy,
+    projectDir: workspace.fsPath,
+    buildDir: getIdfBuildPath(workspace),
+    subcommand: "reconfigure",
+    defines: readCMakeDefines(workspace),
+    enableCCache: readParameter("idf.enableCCache", workspace) as boolean,
+  });
 
   addProcessTask(
     "Reconfigure",

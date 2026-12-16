@@ -16,17 +16,28 @@
  * limitations under the License.
  */
 
-import { ensureDir, pathExists } from "fs-extra";
+import { ensureDir } from "fs-extra";
 import { join } from "path";
 import { addProcessTask } from "../taskManager/taskManager";
 import { ESP } from "../config";
 import type { Uri } from "vscode";
-import { readParameter } from "../configuration/idf";
+import { readParameter, readSettingsParameter } from "../configuration/idf";
 import { getIdfBuildPath } from "../configuration/workspace";
 import { runValidationBeforeBuild } from "./validation";
-import { enqueueCompileTaskIfNoCache } from "./cmakeConfigure";
 import { buildFinishFlashCmd } from "./buildFinishFlashCmd";
-import { getCurrentIdfConfiguration } from "../configuration/env";
+import {
+  getCurrentIdfConfiguration,
+  getVirtualEnvPythonPath,
+} from "../configuration/env";
+import { missingDependency } from "../common/error/knownError";
+import { Logger } from "../common/logger";
+import { getEspIdfFromCMake } from "../utils";
+import { readCMakeDefines } from "./readCmakeDefines";
+import {
+  buildIdfPyInvocationArgs,
+  idfPyJobsFromCount,
+  ninjaArgsToIdfPy,
+} from "../espIdf/common/idfPyArgs";
 
 export class BuildTask {
   private currentWorkspace: Uri;
@@ -43,38 +54,60 @@ export class BuildTask {
     const modifiedEnv = getCurrentIdfConfiguration();
     const buildDirPath = getIdfBuildPath(this.currentWorkspace);
     await ensureDir(buildDirPath);
-    const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(
-      modifiedEnv,
+    await runValidationBeforeBuild(modifiedEnv, this.currentWorkspace);
+
+    const pythonBinPath = getVirtualEnvPythonPath();
+    if (!pythonBinPath) {
+      throw missingDependency("Python");
+    }
+    const idfPy = join(modifiedEnv.IDF_PATH, "tools", "idf.py");
+    const idfVersion = await getEspIdfFromCMake(modifiedEnv.IDF_PATH);
+    const configuredJobs = readParameter("idf.buildJobs", this.currentWorkspace);
+    const jobCount =
+      typeof configuredJobs === "number" && configuredJobs > 0
+        ? configuredJobs
+        : 0;
+    const legacyNinjaArgs = readSettingsParameter(
+      "idf.ninjaArgs",
       this.currentWorkspace
     );
-
-    const cmakeCachePath = join(buildDirPath, "CMakeCache.txt");
-    const cmakeCacheExists = await pathExists(cmakeCachePath);
-
-    if (!cmakeCacheExists) {
-      await enqueueCompileTaskIfNoCache(
-        this.currentWorkspace,
-        buildDirPath,
-        modifiedEnv,
-        cmakeBin
-      );
+    const jobs =
+      jobCount > 0
+        ? idfPyJobsFromCount(jobCount, idfVersion)
+        : ninjaArgsToIdfPy(
+            Array.isArray(legacyNinjaArgs)
+              ? legacyNinjaArgs.filter(
+                  (arg): arg is string => typeof arg === "string"
+                )
+              : undefined,
+            idfVersion
+          );
+    if (jobs.notice) {
+      Logger.warn(jobs.notice);
     }
 
-    const buildArgs =
-      (readParameter("idf.ninjaArgs", this.currentWorkspace) as Array<
-        string
-      >) || [];
-    if (buildType && buildArgs.indexOf(buildType) === -1) {
-      buildArgs.push(buildType);
-    }
+    const args = buildIdfPyInvocationArgs({
+      idfPyPath: idfPy,
+      projectDir: this.currentWorkspace.fsPath,
+      buildDir: buildDirPath,
+      subcommand: buildType ?? "build",
+      defines: readCMakeDefines(this.currentWorkspace),
+      enableCCache: readParameter(
+        "idf.enableCCache",
+        this.currentWorkspace
+      ) as boolean,
+      jobsArgs: jobs.args,
+    });
+
     addProcessTask(
       "Build",
       this.currentWorkspace,
-      ninjaBin,
-      buildArgs,
-      buildDirPath,
+      pythonBinPath,
+      args,
+      this.currentWorkspace.fsPath,
       modifiedEnv,
       {
+        presentation: { clear: true },
         epilogue: async () => await buildFinishFlashCmd(this.currentWorkspace),
       }
     );

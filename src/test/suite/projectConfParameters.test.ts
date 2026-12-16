@@ -86,11 +86,9 @@ const fullPreset: ConfigurePreset = {
 const emptyPreset: ConfigurePreset = { name: "empty" };
 
 const presetParameters = [
-  "idf.cmakeCompilerArgs",
-  "idf.ninjaArgs",
+  "idf.cmakeDefines",
+  "idf.buildJobs",
   "idf.buildPath",
-  "idf.sdkconfigDefaults",
-  "idf.sdkconfigFilePath",
   "idf.flashBaudRate",
   "idf.monitorBaudRate",
   "idf.openOcdDebugLevel",
@@ -176,15 +174,8 @@ suite("Project configuration preset parameters", () => {
     });
 
     // An empty array is truthy, so this is the case that silently breaks the fallback.
-    assert.strictEqual(
-      parameterToProjectConfigMap("idf.cmakeCompilerArgs"),
-      ""
-    );
-    assert.strictEqual(parameterToProjectConfigMap("idf.ninjaArgs"), "");
-    assert.strictEqual(
-      parameterToProjectConfigMap("idf.sdkconfigDefaults"),
-      ""
-    );
+    assert.strictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), "");
+    assert.strictEqual(parameterToProjectConfigMap("idf.buildJobs"), "");
     assert.strictEqual(parameterToProjectConfigMap("idf.openOcdConfigs"), "");
     assert.strictEqual(
       parameterToProjectConfigMap("idf.openOcdLaunchArgs"),
@@ -200,24 +191,15 @@ suite("Project configuration preset parameters", () => {
   test("populated preset resolves every parameter", () => {
     selectPreset(fullPreset);
 
-    assert.deepStrictEqual(
-      parameterToProjectConfigMap("idf.cmakeCompilerArgs"),
-      ["-DFOO=1"]
-    );
-    assert.deepStrictEqual(parameterToProjectConfigMap("idf.ninjaArgs"), [
-      "-j4",
-    ]);
+    assert.deepStrictEqual(parameterToProjectConfigMap("idf.cmakeDefines"), {
+      IDF_TARGET: "esp32c3",
+      SDKCONFIG: "/tmp/project/mysdkconfig",
+      SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.defaults.esp32c3",
+    });
+    assert.strictEqual(parameterToProjectConfigMap("idf.buildJobs"), 4);
     assert.strictEqual(
       parameterToProjectConfigMap("idf.buildPath"),
       "/tmp/project/build_full"
-    );
-    assert.deepStrictEqual(
-      parameterToProjectConfigMap("idf.sdkconfigDefaults"),
-      ["sdkconfig.defaults", "sdkconfig.defaults.esp32c3"]
-    );
-    assert.strictEqual(
-      parameterToProjectConfigMap("idf.sdkconfigFilePath"),
-      "/tmp/project/mysdkconfig"
     );
     assert.strictEqual(
       parameterToProjectConfigMap("idf.flashBaudRate"),
@@ -334,6 +316,7 @@ suite("Legacy project configuration migration", () => {
       IDF_TARGET: "esp32",
       SDKCONFIG_DEFAULTS: "sdkconfig.defaults;sdkconfig.prod",
       SDKCONFIG: "mycustomsdkconfig",
+      FOO: "1",
     });
     assert.deepStrictEqual(preset.environment, {
       OPENOCD_USB_ADAPTER_LOCATION: "0-1.3.5",
@@ -343,7 +326,7 @@ suite("Legacy project configuration migration", () => {
       preset.vendor[ESP.CMakePresets.ESP_IDF_VENDOR_KEY].settings;
     assert.deepStrictEqual(
       settings.map((s) => s.type),
-      ["compileArgs", "flashBaudRate", "openOCD", "tasks"]
+      ["flashBaudRate", "openOCD", "tasks"]
     );
     assert.deepStrictEqual(settings.find((s) => s.type === "openOCD").value, {
       configs: ["board/esp32-wrover-kit-3.3v.cfg"],
