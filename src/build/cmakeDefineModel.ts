@@ -156,12 +156,15 @@ export function legacySettingsToCmakeDefines(input: {
   return defines;
 }
 
-/** `-DKEY=VALUE` tokens from a retired `idf.cmakeCompilerArgs` list. */
+/**
+ * `-DKEY=VALUE` tokens from a retired `idf.cmakeCompilerArgs` list.
+ * Repeated keys keep the last value before callers apply seeded precedence.
+ */
 export function cmakeDefinesFromCompilerArgs(args?: string[]): CMakeDefine[] {
   if (!args?.length) {
     return [];
   }
-  const defines: CMakeDefine[] = [];
+  const byKey = new Map<string, CMakeDefine>();
   for (const arg of args) {
     if (!arg.startsWith("-D")) {
       continue;
@@ -175,9 +178,9 @@ export function cmakeDefinesFromCompilerArgs(args?: string[]): CMakeDefine[] {
     if (CMAKE_DEFINES_OWNED_BY_IDF_PY.has(key)) {
       continue;
     }
-    defines.push({ key, value: body.slice(separator + 1) });
+    byKey.set(key, { key, value: body.slice(separator + 1) });
   }
-  return defines;
+  return [...byKey.values()];
 }
 
 export function cmakeDefineValue(

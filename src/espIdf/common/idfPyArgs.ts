@@ -46,6 +46,12 @@ export function idfPyJobsFromCount(
   jobs: number,
   idfVersion: string
 ): NinjaJobsForwarding {
+  if (!Number.isInteger(jobs) || jobs <= 0) {
+    return {
+      args: [],
+      notice: `idf.buildJobs ${jobs} is not applied. The job count must be a positive integer.`,
+    };
+  }
   if (idfPyAcceptsJobs(idfVersion)) {
     return { args: [], env: { IDF_PY_BUILD_JOBS: String(jobs) } };
   }
@@ -132,13 +138,17 @@ export function buildIdfPyInvocationArgs(
 }
 
 /**
- * Shell token for classic menuconfig. The value is single-quoted.
+ * Shell token for classic menuconfig. The whole `-DKEY[:TYPE]=VALUE` argument
+ * is single-quoted so a key with spaces stays one token.
  * PowerShell escapes an apostrophe by doubling it; POSIX shells use `'\''`.
  */
 export function shellDefineToken(define: CMakeDefine): string {
-  const quoted =
+  const assignment = define.type
+    ? `-D${define.key}:${define.type}=${define.value}`
+    : `-D${define.key}=${define.value}`;
+  const escaped =
     process.platform === "win32"
-      ? define.value.replace(/'/g, "''")
-      : define.value.replace(/'/g, `'\\''`);
-  return `-D${define.key}='${quoted}'`;
+      ? assignment.replace(/'/g, "''")
+      : assignment.replace(/'/g, `'\\''`);
+  return `'${escaped}'`;
 }

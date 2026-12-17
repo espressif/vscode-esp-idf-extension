@@ -211,12 +211,22 @@ async function migrateSnapshot(
         : undefined
     );
     const existingJobs = explicitValue(config, "idf.buildJobs", scope.property);
-    if (existingJobs === undefined && parsed.jobs) {
+    const keepsExistingJobs =
+      typeof existingJobs === "number" && existingJobs > 0;
+    if (!keepsExistingJobs && parsed.jobs) {
       await config.update("idf.buildJobs", parsed.jobs, scope.target);
       Logger.info(
         `Migrated idf.ninjaArgs to idf.buildJobs ${parsed.jobs} at ${scope.property}`,
         "migrateBuildSettings"
       );
+    } else if (
+      existingJobs === undefined &&
+      !parsed.jobs &&
+      scope.property !== "globalValue"
+    ) {
+      // An explicit 0 blocks a parent job count. Clearing ninjaArgs alone would
+      // expose the inherited idf.buildJobs.
+      await config.update("idf.buildJobs", 0, scope.target);
     }
     if (parsed.ignored.length) {
       Logger.info(

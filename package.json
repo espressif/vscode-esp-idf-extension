@@ -916,7 +916,7 @@
             }
           },
           "idf.buildJobs": {
-            "type": "number",
+            "type": "integer",
             "default": 0,
             "minimum": 0,
             "description": "%param.buildJobs%",

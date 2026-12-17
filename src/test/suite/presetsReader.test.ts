@@ -24,6 +24,7 @@ import { ExtensionContext, Uri } from "vscode";
 import { ESP } from "../../config";
 import { Logger } from "../../common/logger";
 import { getProjectConfigurationElements } from "../../project-conf/presetsReader";
+import { processConfigurePresetVariables } from "../../project-conf/presetProcessing";
 import { resolvePresetInheritance } from "../../project-conf/presetInheritance";
 import { getESPIDFSettingValue } from "../../project-conf/presetSettings";
 import { createMockMemento } from "../mockUtils";
@@ -570,5 +571,38 @@ suite("Unreadable presets files", () => {
 
   test("a missing file is not an error", async () => {
     assert.deepStrictEqual(await readPresets(), {});
+  });
+});
+
+suite("typed configure preset cache variables", () => {
+  test("expands a nested string the same way as a plain string and keeps the type", () => {
+    const workspace = Uri.file(join(tmpdir(), "typed-cache"));
+    const processed = processConfigurePresetVariables(
+      {
+        name: "typed",
+        cacheVariables: {
+          PLAIN: "${sourceDir}/plain",
+          FEATURE: { type: "FILEPATH", value: "${sourceDir}/typed" },
+          COUNT: 3,
+          EXTRA_PATH: { type: "PATH", value: "build/extra" },
+        },
+      },
+      workspace,
+      true
+    );
+
+    assert.strictEqual(
+      processed.cacheVariables.PLAIN,
+      `${workspace.fsPath}/plain`
+    );
+    assert.deepStrictEqual(processed.cacheVariables.FEATURE, {
+      type: "FILEPATH",
+      value: `${workspace.fsPath}/typed`,
+    });
+    assert.strictEqual(processed.cacheVariables.COUNT, 3);
+    assert.deepStrictEqual(processed.cacheVariables.EXTRA_PATH, {
+      type: "PATH",
+      value: join(workspace.fsPath, "build/extra"),
+    });
   });
 });

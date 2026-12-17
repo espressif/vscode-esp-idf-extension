@@ -119,6 +119,10 @@ suite("idf.py arguments", () => {
     assert.deepStrictEqual(fromCount.args, []);
     assert.deepStrictEqual(fromCount.env, { IDF_PY_BUILD_JOBS: "4" });
 
+    const fractional = idfPyJobsFromCount(1.5, "6.1.0");
+    assert.deepStrictEqual(fractional.args, []);
+    assert.strictEqual(fractional.env, undefined);
+
     const older = ninjaArgsToIdfPy(["-j", "4"], "5.4.2");
     assert.deepStrictEqual(older.args, []);
     assert.strictEqual(older.env, undefined);
@@ -137,11 +141,14 @@ suite("idf.py arguments", () => {
   });
 
   test("shell quoting matches the terminal shell", () => {
-    const token = shellDefineToken({ key: "FOO", value: "a'b" });
+    const token = shellDefineToken({ key: "MY KEY", value: "a'b" });
+    const typed = shellDefineToken({ key: "FOO", value: "OFF", type: "BOOL" });
     if (process.platform === "win32") {
-      assert.strictEqual(token, "-DFOO='a''b'");
+      assert.strictEqual(token, "'-DMY KEY=a''b'");
+      assert.strictEqual(typed, "'-DFOO:BOOL=OFF'");
     } else {
-      assert.strictEqual(token, "-DFOO='a'\\''b'");
+      assert.strictEqual(token, "'-DMY KEY=a'\\''b'");
+      assert.strictEqual(typed, "'-DFOO:BOOL=OFF'");
     }
   });
 
@@ -181,6 +188,21 @@ suite("idf.py arguments", () => {
         "-DFOO=bar",
       ]),
       [{ key: "FOO", value: "bar" }]
+    );
+  });
+
+  test("repeated compiler definitions keep the last value", () => {
+    assert.deepStrictEqual(
+      cmakeDefinesFromCompilerArgs([
+        "-DFOO=1",
+        "-DBAR=a",
+        "-DFOO=2",
+        "-DBAR=b",
+      ]),
+      [
+        { key: "FOO", value: "2" },
+        { key: "BAR", value: "b" },
+      ]
     );
   });
 });

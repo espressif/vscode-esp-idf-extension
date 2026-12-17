@@ -281,6 +281,79 @@ suite("migrateLegacyBuildSettings", () => {
     ]);
   });
 
+  test("migrates ninja jobs over an explicit buildJobs of zero", async () => {
+    const updates = await runWith({
+      "idf.buildJobs": { globalValue: 0 },
+      "idf.ninjaArgs": { globalValue: ["-j", "8"] },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.buildJobs",
+        value: 8,
+        target: ConfigurationTarget.Global,
+      },
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+  });
+
+  test("workspace ninja args without a job count suppress an inherited count", async () => {
+    const updates = await runWith({
+      "idf.ninjaArgs": {
+        globalValue: ["-j", "8"],
+        workspaceValue: [],
+      },
+    });
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 8,
+          target: ConfigurationTarget.Global,
+        },
+        {
+          key: "idf.buildJobs",
+          value: 0,
+          target: ConfigurationTarget.Workspace,
+        },
+      ]
+    );
+  });
+
+  test("folder ninja args without a job count suppress an inherited count", async () => {
+    const updates = await runWith(
+      {
+        "idf.ninjaArgs": {
+          globalValue: ["-j", "8"],
+          workspaceFolderValue: ["-v"],
+        },
+      },
+      [{ uri: { fsPath: "/ws" }, name: "ws", index: 0 }]
+    );
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 8,
+          target: ConfigurationTarget.Global,
+        },
+        {
+          key: "idf.buildJobs",
+          value: 0,
+          target: ConfigurationTarget.WorkspaceFolder,
+        },
+      ]
+    );
+  });
+
   test("workspace sdkconfig keeps inherited compiler arguments", async () => {
     const updates = await runWith({
       "idf.cmakeCompilerArgs": { globalValue: ["-DFOO=bar"] },

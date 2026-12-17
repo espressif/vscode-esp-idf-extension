@@ -43,6 +43,7 @@ import {
   legacyConfigToConfigurePreset,
   migrateLegacyConfiguration,
 } from "../../project-conf/legacy";
+import { getPresetParameterValue } from "../../project-conf/presetSettings";
 import { createStarterPresetsFile } from "../../project-conf/presetsWriter";
 import { createMockMemento } from "../mockUtils";
 
@@ -340,6 +341,39 @@ suite("Project configuration preset parameters", () => {
       resetIdfConfigurationSource();
     }
   });
+
+  test("preset cache wins over compile args except sdkconfig keys", () => {
+    const defines = getPresetParameterValue("idf.cmakeDefines", {
+      name: "precedence",
+      cacheVariables: {
+        FOO: "preset",
+        SDKCONFIG: "from-preset",
+      },
+      vendor: {
+        [ESP.CMakePresets.ESP_IDF_VENDOR_KEY]: {
+          schemaVersion: 1,
+          settings: [
+            {
+              type: "compileArgs",
+              value: [
+                "-DFOO=1",
+                "-DFOO=2",
+                "-DNEW=1",
+                "-DNEW=2",
+                "-DSDKCONFIG=from-args",
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    assert.deepStrictEqual(defines, {
+      FOO: "preset",
+      SDKCONFIG: "from-args",
+      NEW: "2",
+    });
+  });
 });
 
 suite("Legacy project configuration migration", () => {
@@ -448,6 +482,28 @@ suite("Legacy project configuration migration", () => {
       IDF_TARGET: "esp32",
       SDKCONFIG: "from-args",
       FOO: "1",
+    });
+  });
+
+  test("repeated compiler definitions keep the last value and IDF_TARGET", () => {
+    const preset = legacyConfigToConfigurePreset("proj4", {
+      build: {
+        compileArgs: [
+          "-DFOO=1",
+          "-DFOO=2",
+          "-DSDKCONFIG=first",
+          "-DSDKCONFIG=last",
+          "-DIDF_TARGET=esp32s3",
+        ],
+        sdkconfigFilePath: "mycustomsdkconfig",
+      },
+      idfTarget: "esp32",
+    });
+
+    assert.deepStrictEqual(preset.cacheVariables, {
+      IDF_TARGET: "esp32",
+      SDKCONFIG: "last",
+      FOO: "2",
     });
   });
 
