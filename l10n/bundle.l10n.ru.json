@@ -266,9 +266,7 @@
   "ESP-IDF: Select ESP Board Manager board": "ESP-IDF: Выбрать плату ESP Board Manager",
   "ESP-IDF: Clean ESP Board Manager generated code": "ESP-IDF: Очистить сгенерированный код ESP Board Manager",
   "ESP-IDF: Configure current ESP-IDF project for ESP Board Manager": "ESP-IDF: Настроить текущий проект ESP-IDF для ESP Board Manager",
-  "esp-bmgr-assist is not installed in the ESP-IDF Python environment, and espressif/esp_board_manager is not declared in main/idf_component.yml.": "esp-bmgr-assist не установлен в окружении Python ESP-IDF, а espressif/esp_board_manager не объявлен в main/idf_component.yml.",
   "esp-bmgr-assist is not installed in the ESP-IDF Python environment.": "esp-bmgr-assist не установлен в окружении Python ESP-IDF.",
-  "espressif/esp_board_manager is not declared in main/idf_component.yml.": "espressif/esp_board_manager не объявлен в main/idf_component.yml.",
   "Configure Project": "Настроить проект",
   "Listed ESP Board Manager boards in the output channel.": "Платы ESP Board Manager перечислены в канале вывода.",
   "Select an ESP Board Manager board": "Выберите плату ESP Board Manager",
@@ -280,5 +278,11 @@
   "ESP Board Manager is already configured for this project.": "ESP Board Manager уже настроен для этого проекта.",
   "Installed esp-bmgr-assist and added espressif/esp_board_manager.": "esp-bmgr-assist установлен, espressif/esp_board_manager добавлен.",
   "Installed esp-bmgr-assist.": "esp-bmgr-assist установлен.",
-  "Added espressif/esp_board_manager to the project.": "espressif/esp_board_manager добавлен в проект."
+  "Added espressif/esp_board_manager to the project.": "espressif/esp_board_manager добавлен в проект.",
+  "Choose Folders": "Выбрать папки",
+  "Clear": "Очистить",
+  "Select custom ESP Board Manager board paths": "Выберите пользовательские пути плат ESP Board Manager",
+  "Cleared custom ESP Board Manager board paths.": "Пользовательские пути плат ESP Board Manager очищены.",
+  "Select Board Paths": "Выбрать пути плат",
+  "Custom ESP Board Manager board paths set to {paths}.": "Пользовательские пути плат ESP Board Manager установлены: {paths}."
 }

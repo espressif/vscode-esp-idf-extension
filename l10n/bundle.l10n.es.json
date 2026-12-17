@@ -266,9 +266,7 @@
   "ESP-IDF: Select ESP Board Manager board": "ESP-IDF: Seleccionar placa de ESP Board Manager",
   "ESP-IDF: Clean ESP Board Manager generated code": "ESP-IDF: Limpiar el código generado de ESP Board Manager",
   "ESP-IDF: Configure current ESP-IDF project for ESP Board Manager": "ESP-IDF: Configurar el proyecto ESP-IDF actual para ESP Board Manager",
-  "esp-bmgr-assist is not installed in the ESP-IDF Python environment, and espressif/esp_board_manager is not declared in main/idf_component.yml.": "esp-bmgr-assist no está instalado en el entorno de Python de ESP-IDF y espressif/esp_board_manager no está declarado en main/idf_component.yml.",
   "esp-bmgr-assist is not installed in the ESP-IDF Python environment.": "esp-bmgr-assist no está instalado en el entorno de Python de ESP-IDF.",
-  "espressif/esp_board_manager is not declared in main/idf_component.yml.": "espressif/esp_board_manager no está declarado en main/idf_component.yml.",
   "Configure Project": "Configurar proyecto",
   "Listed ESP Board Manager boards in the output channel.": "Las placas de ESP Board Manager se listaron en el canal de salida.",
   "Select an ESP Board Manager board": "Seleccione una placa de ESP Board Manager",
@@ -280,5 +278,11 @@
   "ESP Board Manager is already configured for this project.": "ESP Board Manager ya está configurado para este proyecto.",
   "Installed esp-bmgr-assist and added espressif/esp_board_manager.": "Se instaló esp-bmgr-assist y se añadió espressif/esp_board_manager.",
   "Installed esp-bmgr-assist.": "Se instaló esp-bmgr-assist.",
-  "Added espressif/esp_board_manager to the project.": "Se añadió espressif/esp_board_manager al proyecto."
+  "Added espressif/esp_board_manager to the project.": "Se añadió espressif/esp_board_manager al proyecto.",
+  "Choose Folders": "Elegir carpetas",
+  "Clear": "Borrar",
+  "Select custom ESP Board Manager board paths": "Seleccione rutas de placas personalizadas de ESP Board Manager",
+  "Cleared custom ESP Board Manager board paths.": "Se borraron las rutas de placas personalizadas de ESP Board Manager.",
+  "Select Board Paths": "Seleccionar rutas de placas",
+  "Custom ESP Board Manager board paths set to {paths}.": "Las rutas de placas personalizadas de ESP Board Manager se establecieron en {paths}."
 }

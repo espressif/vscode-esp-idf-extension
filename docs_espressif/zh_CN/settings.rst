@@ -289,6 +289,18 @@ ESP Rainmaker 设置
     * - **idf.uncoveredDarkTheme**
       - 未覆盖行背景色（深色主题）（默认：``rgba(255,0,0,0.1)``）。作用域：Resource。
 
+ESP Board Manager
+-----------------
+
+.. list-table::
+    :widths: 25 75
+    :header-rows: 1
+
+    * - 设置 ID
+      - 描述
+    * - **idf.boardManagerCustomBoardPaths**
+      - 列出或选择开发板时通过 ``idf.py bmgr -c`` 传入的额外开发板目录（默认：``[]``）。作用域：Resource。
+
 组件管理器
 ----------
 

@@ -23,3 +23,14 @@ export function buildBmgrInvocationArgs(
 ): string[] {
   return [idfPyPath, "-C", projectDir, "bmgr", ...bmgrArgs];
 }
+
+/** `-c path1;path2` for `idf.py bmgr`. Empty when no path is set. */
+export function customBoardPathArgs(paths: readonly string[]): string[] {
+  const cleaned = paths
+    .map((path) => path.trim())
+    .filter((path) => path.length > 0);
+  if (cleaned.length === 0) {
+    return [];
+  }
+  return ["-c", cleaned.join(";")];
+}
