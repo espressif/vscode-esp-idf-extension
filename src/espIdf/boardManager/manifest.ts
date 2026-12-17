@@ -15,11 +15,24 @@
  * limitations under the License.
  */
 
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { load } from "js-yaml";
 import { join } from "path";
 
 export const ESP_BOARD_MANAGER_DEPENDENCY = "espressif/esp_board_manager";
+
+const BOARD_MANAGER_NAMES = new Set([
+  ESP_BOARD_MANAGER_DEPENDENCY,
+  "esp_board_manager",
+]);
+
+const MANIFEST_FILE_NAMES = ["idf_component.yml", "idf_component.yaml"];
+
+const LOCAL_COMPONENT_DIRS = [
+  ["components", "esp_board_manager"],
+  ["components", "espressif__esp_board_manager"],
+  ["managed_components", "espressif__esp_board_manager"],
+];
 
 export function manifestDeclaresBoardManager(manifestText: string): boolean {
   let parsed: unknown;
@@ -39,17 +52,91 @@ export function manifestDeclaresBoardManager(manifestText: string): boolean {
   ) {
     return false;
   }
-  return Object.prototype.hasOwnProperty.call(
-    dependencies,
-    ESP_BOARD_MANAGER_DEPENDENCY
+  return Object.keys(dependencies).some((name) =>
+    BOARD_MANAGER_NAMES.has(name)
   );
 }
 
-/** `idf.py add-dependency` writes the direct dependency into main/idf_component.yml. */
-export function projectDeclaresBoardManager(projectDir: string): boolean {
-  const manifestPath = join(projectDir, "main", "idf_component.yml");
-  if (!existsSync(manifestPath)) {
+/**
+ * Local component directories, project manifests, and dependencies.lock.
+ * A transitive dependency that is not on disk yet is left for `idf.py bmgr`.
+ */
+export function projectProvidesBoardManager(projectDir: string): boolean {
+  return (
+    localComponentDirectoryExists(projectDir) ||
+    lockReferencesBoardManager(projectDir) ||
+    directoryDeclaresBoardManager(projectDir) ||
+    directoryDeclaresBoardManager(join(projectDir, "main")) ||
+    componentManifestsDeclareBoardManager(projectDir)
+  );
+}
+
+function localComponentDirectoryExists(projectDir: string): boolean {
+  return LOCAL_COMPONENT_DIRS.some((parts) => {
+    try {
+      return statSync(join(projectDir, ...parts)).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+}
+
+function lockReferencesBoardManager(projectDir: string): boolean {
+  const lockPath = join(projectDir, "dependencies.lock");
+  if (!existsSync(lockPath)) {
     return false;
   }
-  return manifestDeclaresBoardManager(readFileSync(manifestPath, "utf8"));
+  try {
+    return valueReferencesBoardManager(load(readFileSync(lockPath, "utf8")));
+  } catch {
+    return false;
+  }
+}
+
+function valueReferencesBoardManager(value: unknown): boolean {
+  if (typeof value === "string") {
+    return BOARD_MANAGER_NAMES.has(value);
+  }
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some(valueReferencesBoardManager);
+  }
+  return Object.entries(value).some(
+    ([key, child]) =>
+      BOARD_MANAGER_NAMES.has(key) || valueReferencesBoardManager(child)
+  );
+}
+
+function directoryDeclaresBoardManager(directory: string): boolean {
+  for (const fileName of MANIFEST_FILE_NAMES) {
+    const manifestPath = join(directory, fileName);
+    if (!existsSync(manifestPath)) {
+      continue;
+    }
+    try {
+      if (manifestDeclaresBoardManager(readFileSync(manifestPath, "utf8"))) {
+        return true;
+      }
+    } catch {
+      // An unreadable manifest is not a declaration.
+    }
+  }
+  return false;
+}
+
+function componentManifestsDeclareBoardManager(projectDir: string): boolean {
+  const componentsDir = join(projectDir, "components");
+  let entries;
+  try {
+    entries = readdirSync(componentsDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some(
+    (entry) =>
+      (entry.isDirectory() || entry.isSymbolicLink()) &&
+      directoryDeclaresBoardManager(join(componentsDir, entry.name))
+  );
 }

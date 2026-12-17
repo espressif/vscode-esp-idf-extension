@@ -289,6 +289,18 @@ Coverage
     * - **idf.uncoveredDarkTheme**
       - Background color for uncovered lines (dark theme) (default: ``rgba(255,0,0,0.1)``). Scope: Resource.
 
+ESP Board Manager
+-----------------
+
+.. list-table::
+    :widths: 25 75
+    :header-rows: 1
+
+    * - Setting ID
+      - Description
+    * - **idf.boardManagerCustomBoardPaths**
+      - Additional board directories passed to ``idf.py bmgr -c`` when listing or selecting a board (default: ``[]``). Scope: Resource.
+
 Component Manager
 ------------------
 

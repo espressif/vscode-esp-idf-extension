@@ -266,9 +266,7 @@
   "ESP-IDF: Select ESP Board Manager board": "ESP-IDF：选择 ESP Board Manager 开发板",
   "ESP-IDF: Clean ESP Board Manager generated code": "ESP-IDF：清理 ESP Board Manager 生成的代码",
   "ESP-IDF: Configure current ESP-IDF project for ESP Board Manager": "ESP-IDF：为当前 ESP-IDF 工程配置 ESP Board Manager",
-  "esp-bmgr-assist is not installed in the ESP-IDF Python environment, and espressif/esp_board_manager is not declared in main/idf_component.yml.": "ESP-IDF Python 环境中未安装 esp-bmgr-assist，且 main/idf_component.yml 中未声明 espressif/esp_board_manager。",
   "esp-bmgr-assist is not installed in the ESP-IDF Python environment.": "ESP-IDF Python 环境中未安装 esp-bmgr-assist。",
-  "espressif/esp_board_manager is not declared in main/idf_component.yml.": "main/idf_component.yml 中未声明 espressif/esp_board_manager。",
   "Configure Project": "配置工程",
   "Listed ESP Board Manager boards in the output channel.": "已在输出通道中列出 ESP Board Manager 开发板。",
   "Select an ESP Board Manager board": "选择 ESP Board Manager 开发板",
@@ -280,5 +278,11 @@
   "ESP Board Manager is already configured for this project.": "此工程已配置 ESP Board Manager。",
   "Installed esp-bmgr-assist and added espressif/esp_board_manager.": "已安装 esp-bmgr-assist，并添加了 espressif/esp_board_manager。",
   "Installed esp-bmgr-assist.": "已安装 esp-bmgr-assist。",
-  "Added espressif/esp_board_manager to the project.": "已将 espressif/esp_board_manager 添加到工程。"
+  "Added espressif/esp_board_manager to the project.": "已将 espressif/esp_board_manager 添加到工程。",
+  "Choose Folders": "选择文件夹",
+  "Clear": "清除",
+  "Select custom ESP Board Manager board paths": "选择 ESP Board Manager 自定义开发板路径",
+  "Cleared custom ESP Board Manager board paths.": "已清除 ESP Board Manager 自定义开发板路径。",
+  "Select Board Paths": "选择开发板路径",
+  "Custom ESP Board Manager board paths set to {paths}.": "ESP Board Manager 自定义开发板路径已设置为 {paths}。"
 }

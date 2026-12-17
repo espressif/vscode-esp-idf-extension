@@ -16,8 +16,17 @@
  */
 
 import * as assert from "assert";
-import { buildBmgrInvocationArgs } from "../../espIdf/boardManager/bmgrArgs";
-import { manifestDeclaresBoardManager } from "../../espIdf/boardManager/manifest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import {
+  buildBmgrInvocationArgs,
+  customBoardPathArgs,
+} from "../../espIdf/boardManager/bmgrArgs";
+import {
+  manifestDeclaresBoardManager,
+  projectProvidesBoardManager,
+} from "../../espIdf/boardManager/manifest";
 import { parseBoardList } from "../../espIdf/boardManager/parseBoardList";
 
 suite("board manager", () => {
@@ -102,6 +111,15 @@ suite("board manager", () => {
       assert.strictEqual(manifestDeclaresBoardManager(manifest), true);
     });
 
+    test("accepts a short dependency name", () => {
+      const manifest = [
+        "dependencies:",
+        "  esp_board_manager:",
+        "    override_path: ../esp_board_manager",
+      ].join("\n");
+      assert.strictEqual(manifestDeclaresBoardManager(manifest), true);
+    });
+
     test("accepts an override_path dependency", () => {
       const manifest = [
         "dependencies:",
@@ -130,6 +148,121 @@ suite("board manager", () => {
     });
   });
 
+  suite("projectProvidesBoardManager", () => {
+    const projects: string[] = [];
+
+    teardown(() => {
+      for (const projectDir of projects.splice(0)) {
+        rmSync(projectDir, { recursive: true, force: true });
+      }
+    });
+
+    function createProject(): string {
+      const projectDir = mkdtempSync(join(tmpdir(), "esp-bmgr-"));
+      projects.push(projectDir);
+      return projectDir;
+    }
+
+    function writeText(directory: string, fileName: string, body: string) {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, fileName), body);
+    }
+
+    test("accepts main/idf_component.yaml", () => {
+      const projectDir = createProject();
+      writeText(
+        join(projectDir, "main"),
+        "idf_component.yaml",
+        [
+          "dependencies:",
+          "  espressif/esp_board_manager:",
+          '    version: "*"',
+        ].join("\n")
+      );
+      assert.strictEqual(projectProvidesBoardManager(projectDir), true);
+    });
+
+    test("accepts a component manifest that uses override_path", () => {
+      const projectDir = createProject();
+      writeText(
+        join(projectDir, "components", "adapter"),
+        "idf_component.yml",
+        [
+          "dependencies:",
+          "  esp_board_manager:",
+          "    override_path: ../../esp_board_manager",
+        ].join("\n")
+      );
+      assert.strictEqual(projectProvidesBoardManager(projectDir), true);
+    });
+
+    test("accepts a local or managed component directory", () => {
+      const local = createProject();
+      mkdirSync(join(local, "components", "esp_board_manager"), {
+        recursive: true,
+      });
+      assert.strictEqual(projectProvidesBoardManager(local), true);
+
+      const namespaced = createProject();
+      mkdirSync(
+        join(namespaced, "components", "espressif__esp_board_manager"),
+        {
+          recursive: true,
+        }
+      );
+      assert.strictEqual(projectProvidesBoardManager(namespaced), true);
+
+      const managed = createProject();
+      mkdirSync(
+        join(managed, "managed_components", "espressif__esp_board_manager"),
+        { recursive: true }
+      );
+      assert.strictEqual(projectProvidesBoardManager(managed), true);
+    });
+
+    test("accepts a transitive lock entry", () => {
+      const projectDir = createProject();
+      writeText(
+        projectDir,
+        "dependencies.lock",
+        [
+          "dependencies:",
+          "  espressif/esp_audio_capture_service:",
+          "    dependencies:",
+          "      - name: espressif/esp_board_manager",
+          '        version: "*"',
+          "    version: 1.0.0",
+          "direct_dependencies:",
+          "  - espressif/esp_audio_capture_service",
+          "version: 2.0.0",
+        ].join("\n")
+      );
+      assert.strictEqual(projectProvidesBoardManager(projectDir), true);
+    });
+
+    test("rejects a project that does not provide the component", () => {
+      const projectDir = createProject();
+      writeText(
+        join(projectDir, "main"),
+        "idf_component.yml",
+        ["dependencies:", "  espressif/esp_boards:", '    version: "*"'].join(
+          "\n"
+        )
+      );
+      writeText(
+        join(projectDir, "components", "adapter", "nested"),
+        "idf_component.yml",
+        [
+          "dependencies:",
+          "  espressif/esp_board_manager:",
+          '    version: "*"',
+        ].join("\n")
+      );
+      writeText(projectDir, "components/esp_board_manager", "not-a-directory");
+      assert.strictEqual(projectProvidesBoardManager(projectDir), false);
+    });
+  });
+
   suite("buildBmgrInvocationArgs", () => {
     const idfPyPath = "/idf/tools/idf.py";
     const projectDir = "/proj";
@@ -152,6 +285,43 @@ suite("board manager", () => {
       assert.deepStrictEqual(
         buildBmgrInvocationArgs(idfPyPath, projectDir, ["-x"]),
         [idfPyPath, "-C", projectDir, "bmgr", "-x"]
+      );
+    });
+
+    test("omits -c when no custom board path is set", () => {
+      assert.deepStrictEqual(customBoardPathArgs([]), []);
+      assert.deepStrictEqual(customBoardPathArgs([" ", ""]), []);
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, [
+          ...customBoardPathArgs([]),
+          "-l",
+        ]),
+        [idfPyPath, "-C", projectDir, "bmgr", "-l"]
+      );
+    });
+
+    test("passes custom board paths to list and select", () => {
+      const paths = customBoardPathArgs(["/boards/a", " /boards/b "]);
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, [...paths, "-l"]),
+        [idfPyPath, "-C", projectDir, "bmgr", "-c", "/boards/a;/boards/b", "-l"]
+      );
+      assert.deepStrictEqual(
+        buildBmgrInvocationArgs(idfPyPath, projectDir, [
+          ...paths,
+          "-b",
+          "my_board",
+        ]),
+        [
+          idfPyPath,
+          "-C",
+          projectDir,
+          "bmgr",
+          "-c",
+          "/boards/a;/boards/b",
+          "-b",
+          "my_board",
+        ]
       );
     });
   });

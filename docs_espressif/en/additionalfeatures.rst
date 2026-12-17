@@ -16,6 +16,7 @@ Additional IDE Features
     Docker Container<additionalfeatures/docker-container>
     ESP-IDF Terminal<additionalfeatures/esp-terminal>
     ESP-IDF Profiles<additionalfeatures/esp-idf-profiles>
+    ESP Board Manager<additionalfeatures/esp-board-manager>
     eFuse Explorer<additionalfeatures/efuse>
     Flash Encryption<additionalfeatures/flash-encryption>
     Heap Tracing<additionalfeatures/heap-tracing>

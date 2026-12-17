@@ -1279,6 +1279,20 @@
         }
       },
       {
+        "title": "%configuration.section.boardManager%",
+        "properties": {
+          "idf.boardManagerCustomBoardPaths": {
+            "type": "array",
+            "default": [],
+            "scope": "resource",
+            "description": "%param.boardManagerCustomBoardPaths%",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
         "title": "%configuration.section.componentManager%",
         "properties": {
           "idf.enableIdfComponentManager": {
@@ -1421,6 +1435,11 @@
       {
         "command": "espIdf.boardManager.select",
         "title": "%espIdf.boardManager.select.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.selectCustomPaths",
+        "title": "%espIdf.boardManager.selectCustomPaths.title%",
         "category": "ESP-IDF"
       },
       {

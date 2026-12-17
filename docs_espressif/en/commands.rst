@@ -26,6 +26,10 @@ All commands start with ``ESP-IDF:``.
      - Clear the eFuse Summary tree from ESP Explorer EFUSEEXPLORER.
    * - Clear ESP-IDF Search Results
      - Clear results from ESP Explorer Documentation Search Results.
+   * - Clean ESP Board Manager Generated Code
+     - Delete generated sources under ``components/gen_bmgr_codes`` and remove ``board_manager.defaults`` (``idf.py bmgr -x``). More information can be found in :ref:`ESP Board Manager <esp board manager>`.
+   * - Configure Current ESP-IDF Project for ESP Board Manager
+     - Install ``esp-bmgr-assist`` when needed and add ``espressif/esp_board_manager`` to ``main`` when the project does not already provide it. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Configure Project SDKConfig for Coverage
      - Set required values in your project SDKConfig to enable code coverage analysis.
    * - Configure project for ESP-Clang
@@ -76,6 +80,8 @@ All commands start with ``ESP-IDF:``.
      - As described in :ref:`QEMU documentation <qemu>`, this command will execute ESP32 QEMU from the project Dockerfile with the current project binaries.
    * - Launch QEMU Debug Session
      - As described in :ref:`QEMU documentation <qemu>`, this command will start a debug session to ESP32 QEMU from the project Dockerfile with the current project binaries.
+   * - List ESP Board Manager Boards
+     - List boards with ``idf.py bmgr -l``, including custom board paths from **idf.boardManagerCustomBoardPaths**. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Monitor Device
      - This command will execute idf.py monitor to start serial communication with Espressif device. Please take a look at the `IDF Monitor Documentation <https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-monitor.html?highlight=monitor>`_.
    * - Monitor QEMU Device
@@ -110,6 +116,10 @@ All commands start with ``ESP-IDF:``.
      - Select some text from your source code file and search in ESP-IDF documentation with results right in the VS Code ESP-IDF Explorer tab.
    * - Search Error Hint
      - Type some text to find a matching error from ESP-IDF hints dictionary.
+   * - Select ESP Board Manager Board and Generate Code
+     - Choose a board and generate code in ``components/gen_bmgr_codes`` with ``idf.py bmgr -b``. Switching boards clears ``sdkconfig``. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
+   * - Select ESP Board Manager Custom Board Paths
+     - Choose extra board directories passed to ``idf.py bmgr -c`` when listing or selecting a board. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Select Flash Method
      - Select which flash method to use for **Flash Your Project** command. It can be ``DFU``, ``JTAG`` or ``UART``.
    * - Select Port to Use

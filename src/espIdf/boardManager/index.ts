@@ -18,9 +18,11 @@
 import { join } from "path";
 import {
   CancellationToken,
+  ConfigurationTarget,
   ExtensionContext,
   QuickPickItem,
   Uri,
+  WorkspaceFolder,
   commands,
   l10n,
   window,
@@ -33,7 +35,7 @@ import {
 import { missingDependency } from "../../common/error/knownError";
 import { Logger } from "../../common/logger";
 import { OutputChannel } from "../../common/outputChannel";
-import { openFolderCheck } from "../../common/PreCheck";
+import { PreCheck, openFolderCheck } from "../../common/PreCheck";
 import { registerIDFCommand } from "../../common/registerCommand";
 import { withProgressWrapper } from "../../common/withProgressWrapper";
 import { addDependency } from "../../component-manager/utils";
@@ -41,16 +43,18 @@ import {
   getCurrentIdfConfiguration,
   getVirtualEnvPythonPath,
 } from "../../configuration/env";
+import { readParameter, writeParameter } from "../../configuration/idf";
 import { tryGetPythonPackageVersion } from "../../python/packageVersion";
 import { spawn } from "../../utils";
-import { buildBmgrInvocationArgs } from "./bmgrArgs";
+import { buildBmgrInvocationArgs, customBoardPathArgs } from "./bmgrArgs";
 import {
   ESP_BOARD_MANAGER_DEPENDENCY,
-  projectDeclaresBoardManager,
+  projectProvidesBoardManager,
 } from "./manifest";
 import { BoardListEntry, parseBoardList } from "./parseBoardList";
 
 const ESP_BMGR_ASSIST_PACKAGE = "esp-bmgr-assist";
+const CUSTOM_BOARD_PATHS_SETTING = "idf.boardManagerCustomBoardPaths";
 const OUTPUT_CHANNEL = "ESP Board Manager";
 const COMMAND_OPTIONS = { outputChannel: OUTPUT_CHANNEL };
 
@@ -65,6 +69,12 @@ export function registerBoardManagerCommands(context: ExtensionContext) {
     context,
     "espIdf.boardManager.select",
     () => selectBoard(),
+    COMMAND_OPTIONS
+  );
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.selectCustomPaths",
+    () => PreCheck.perform([openFolderCheck], () => selectCustomBoardPaths()),
     COMMAND_OPTIONS
   );
   registerIDFCommand(
@@ -87,10 +97,10 @@ async function listBoards() {
     l10n.t("ESP-IDF: List ESP Board Manager boards"),
     async (_progress, cancelToken) => {
       const project = selectedProject();
-      if (!(await ensureBoardManagerReady(project.fsPath))) {
+      if (!(await ensureBoardManagerReady())) {
         return;
       }
-      await runBmgr(project, ["-l"], cancelToken);
+      await runBmgr(project, boardManagerArgs(project, ["-l"]), cancelToken);
       OutputChannel.show();
       Logger.infoNotify(
         l10n.t("Listed ESP Board Manager boards in the output channel.")
@@ -106,10 +116,14 @@ async function selectBoard() {
     l10n.t("ESP-IDF: Select ESP Board Manager board"),
     async (_progress, cancelToken) => {
       const project = selectedProject();
-      if (!(await ensureBoardManagerReady(project.fsPath))) {
+      if (!(await ensureBoardManagerReady())) {
         return;
       }
-      listing = await runBmgr(project, ["-l"], cancelToken);
+      listing = await runBmgr(
+        project,
+        boardManagerArgs(project, ["-l"]),
+        cancelToken
+      );
       OutputChannel.show();
     }
   );
@@ -127,7 +141,11 @@ async function selectBoard() {
     l10n.t("ESP-IDF: Select ESP Board Manager board"),
     async (_progress, cancelToken) => {
       const project = selectedProject();
-      await runBmgr(project, ["-b", selector], cancelToken);
+      await runBmgr(
+        project,
+        boardManagerArgs(project, ["-b", selector]),
+        cancelToken
+      );
       Logger.infoNotify(
         l10n.t(
           "Generated code for board {board} in components/gen_bmgr_codes. Switching boards clears sdkconfig.",
@@ -156,7 +174,7 @@ async function cleanGeneratedCode() {
     l10n.t("ESP-IDF: Clean ESP Board Manager generated code"),
     async (_progress, cancelToken) => {
       const project = selectedProject();
-      if (!(await ensureBoardManagerReady(project.fsPath))) {
+      if (!(await ensureBoardManagerReady())) {
         return;
       }
       await runBmgr(project, ["-x"], cancelToken);
@@ -172,8 +190,8 @@ async function configureProject() {
     async (_progress, cancelToken) => {
       const project = selectedProject();
       const assistInstalled = await assistPackageInstalled();
-      const dependencyDeclared = projectDeclaresBoardManager(project.fsPath);
-      if (assistInstalled && dependencyDeclared) {
+      const componentProvided = projectProvidesBoardManager(project.fsPath);
+      if (assistInstalled && componentProvided) {
         Logger.infoNotify(
           l10n.t("ESP Board Manager is already configured for this project.")
         );
@@ -183,7 +201,7 @@ async function configureProject() {
       if (!assistInstalled) {
         await installAssistPackage(project, cancelToken);
       }
-      if (!dependencyDeclared) {
+      if (!componentProvided) {
         await addDependency(
           project,
           ESP_BOARD_MANAGER_DEPENDENCY,
@@ -193,7 +211,7 @@ async function configureProject() {
       }
 
       Logger.infoNotify(
-        configureResultMessage(assistInstalled, dependencyDeclared)
+        configureResultMessage(assistInstalled, componentProvided)
       );
     }
   );
@@ -201,9 +219,9 @@ async function configureProject() {
 
 function configureResultMessage(
   assistWasInstalled: boolean,
-  dependencyWasDeclared: boolean
+  componentWasProvided: boolean
 ): string {
-  if (!assistWasInstalled && !dependencyWasDeclared) {
+  if (!assistWasInstalled && !componentWasProvided) {
     return l10n.t(
       "Installed esp-bmgr-assist and added espressif/esp_board_manager."
     );
@@ -214,15 +232,15 @@ function configureResultMessage(
   return l10n.t("Added espressif/esp_board_manager to the project.");
 }
 
-async function ensureBoardManagerReady(projectDir: string): Promise<boolean> {
-  const assistInstalled = await assistPackageInstalled();
-  const dependencyDeclared = projectDeclaresBoardManager(projectDir);
-  if (assistInstalled && dependencyDeclared) {
+async function ensureBoardManagerReady(): Promise<boolean> {
+  if (await assistPackageInstalled()) {
     return true;
   }
 
   await showNotificationWithMultipleActions(
-    missingBoardManagerMessage(assistInstalled, dependencyDeclared),
+    l10n.t(
+      "esp-bmgr-assist is not installed in the ESP-IDF Python environment."
+    ),
     [
       {
         label: l10n.t("Configure Project"),
@@ -232,25 +250,6 @@ async function ensureBoardManagerReady(projectDir: string): Promise<boolean> {
     ErrorSeverity.Warning
   );
   return false;
-}
-
-function missingBoardManagerMessage(
-  assistInstalled: boolean,
-  dependencyDeclared: boolean
-): string {
-  if (!assistInstalled && !dependencyDeclared) {
-    return l10n.t(
-      "esp-bmgr-assist is not installed in the ESP-IDF Python environment, and espressif/esp_board_manager is not declared in main/idf_component.yml."
-    );
-  }
-  if (!assistInstalled) {
-    return l10n.t(
-      "esp-bmgr-assist is not installed in the ESP-IDF Python environment."
-    );
-  }
-  return l10n.t(
-    "espressif/esp_board_manager is not declared in main/idf_component.yml."
-  );
 }
 
 async function assistPackageInstalled(): Promise<boolean> {
@@ -303,7 +302,81 @@ async function runBmgr(
 }
 
 function selectedProject(): Uri {
-  return ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder().uri;
+  return selectedWorkspaceFolder().uri;
+}
+
+function selectedWorkspaceFolder(): WorkspaceFolder {
+  return ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+}
+
+function boardManagerArgs(project: Uri, bmgrArgs: string[]): string[] {
+  return [...customBoardPathArgs(customBoardPaths(project)), ...bmgrArgs];
+}
+
+function customBoardPaths(project: Uri): string[] {
+  const value = readParameter(CUSTOM_BOARD_PATHS_SETTING, project);
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+interface CustomPathAction extends QuickPickItem {
+  action: "choose" | "clear";
+}
+
+async function selectCustomBoardPaths() {
+  const folder = selectedWorkspaceFolder();
+  const current = customBoardPaths(folder.uri);
+  if (current.length > 0) {
+    const choice = await window.showQuickPick<CustomPathAction>(
+      [
+        { label: l10n.t("Choose Folders"), action: "choose" },
+        { label: l10n.t("Clear"), action: "clear" },
+      ],
+      {
+        placeHolder: l10n.t("Select custom ESP Board Manager board paths"),
+        ignoreFocusOut: true,
+      }
+    );
+    if (!choice) {
+      return;
+    }
+    if (choice.action === "clear") {
+      await writeCustomBoardPaths(folder, []);
+      Logger.infoNotify(
+        l10n.t("Cleared custom ESP Board Manager board paths.")
+      );
+      return;
+    }
+  }
+
+  const picked = await window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: true,
+    defaultUri: folder.uri,
+    openLabel: l10n.t("Select Board Paths"),
+  });
+  if (!picked || picked.length === 0) {
+    return;
+  }
+  const paths = picked.map((item) => item.fsPath);
+  await writeCustomBoardPaths(folder, paths);
+  Logger.infoNotify(
+    l10n.t("Custom ESP Board Manager board paths set to {paths}.", {
+      paths: paths.join("; "),
+    })
+  );
+}
+
+async function writeCustomBoardPaths(folder: WorkspaceFolder, paths: string[]) {
+  await writeParameter(
+    CUSTOM_BOARD_PATHS_SETTING,
+    paths,
+    ConfigurationTarget.WorkspaceFolder,
+    folder
+  );
 }
 
 function requirePython(): string {
