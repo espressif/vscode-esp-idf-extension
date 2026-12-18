@@ -167,7 +167,7 @@ Press <kbd>F1</kbd> or click menu `View` -> `Command Palette...` to show Visual 
         </tr>
         <tr>
             <td>Build Your Project</td>
-            <td>Build your project using `CMake` and `Ninja-build` as explained in <a href="https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html#using-cmake-directly">ESP-IDF Build System Using Cmake Directly</a>. You could modify the behavior of the build task with <strong>idf.cmakeCompilerArgs</strong> for Cmake configure step and <strong>idf.ninjaArgs</strong> for Ninja step. For example, using <strong>[-j N]</strong> where N is the number of jobs run in parallel.</td>
+            <td>Build the project with <strong>idf.py build</strong>. On later builds, component <strong>idf_ext.py</strong> callbacks run before CMake. On the first build of a fresh project, those callbacks do not run because <strong>project_description.json</strong> is not available yet, including before CMake, so callback-dependent configuration arguments may differ on that first configuration. Extra CMake cache entries, including <strong>SDKCONFIG</strong> and <strong>SDKCONFIG_DEFAULTS</strong>, come from <strong>idf.cmakeDefines</strong>. On ESP-IDF 6.1 and later, <strong>idf.buildJobs</strong> is the <strong>IDF_PY_BUILD_JOBS</strong> environment variable; <strong>idf.py</strong> does not accept <strong>-j</strong>. <strong>0</strong> leaves the count to <strong>idf.py</strong> unless leftover <strong>idf.ninjaArgs</strong> include <strong>-j</strong>, which the build task still applies.</td>
             <td><kbd>⌘</kbd> <kbd>I</kbd> <kbd>B</kbd></td>
             <td><kbd>Ctrl</kbd> <kbd>E</kbd> <kbd>B</kbd></td>
         </tr>

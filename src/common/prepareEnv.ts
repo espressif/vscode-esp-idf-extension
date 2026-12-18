@@ -18,6 +18,7 @@
 
 import { WorkspaceFolder } from "vscode";
 import { readParameter } from "../configuration/idf";
+import { applySdkconfigEnv, readCMakeDefines } from "../build/readCmakeDefines";
 import { Logger } from "./logger";
 import { delimiter, dirname, join } from "path";
 import { ESP } from "../config";
@@ -32,7 +33,7 @@ import { findStaleCustomExtraVars } from "../configuration/staleCustomExtraVars"
  *
  * Merges environment variables from the current process (`process.env`),
  * stored project configuration, and relevant VS Code settings (e.g., `idf.customExtraVars`,
- * `idf.gitPath`, `idf.sdkconfigFilePath`, `idf.enableIdfComponentManager`).
+ * `idf.gitPath`, `idf.cmakeDefines`, `idf.enableIdfComponentManager`).
  *
  * Key actions include:
  * - Setting default `IDF_PATH` and `IDF_TOOLS_PATH` if not already defined.
@@ -222,13 +223,7 @@ export async function expandEnvVariablesForIdfSetup(
     modifiedEnv.IDF_COMPONENT_MANAGER = "1";
   }
 
-  let sdkconfigFilePath = readParameter(
-    "idf.sdkconfigFilePath",
-    workspaceFolder
-  ) as string;
-  if (sdkconfigFilePath) {
-    modifiedEnv.SDKCONFIG = sdkconfigFilePath;
-  }
+  applySdkconfigEnv(modifiedEnv, readCMakeDefines(workspaceFolder));
 
   // Keep idf.py's own preset resolution (used when a raw idf.py command is run,
   // e.g. from the ESP-IDF Terminal) in sync with the profile selected in the extension.

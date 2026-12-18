@@ -26,6 +26,10 @@ import {
   ESPIDFSettingType,
 } from "./projectConfiguration";
 import { saveProjectConfFile } from "./presetsWriter";
+import {
+  assignCompilerDefine,
+  cmakeDefinesFromCompilerArgs,
+} from "../build/cmakeDefineModel";
 
 /**
  * One-shot conversion of the retired esp_idf_project_configuration.json format.
@@ -120,6 +124,9 @@ export function legacyConfigToConfigurePreset(
   if (build?.sdkconfigFilePath) {
     cacheVariables.SDKCONFIG = build.sdkconfigFilePath;
   }
+  for (const define of cmakeDefinesFromCompilerArgs(build?.compileArgs)) {
+    assignCompilerDefine(cacheVariables, define);
+  }
   if (Object.keys(cacheVariables).length) {
     preset.cacheVariables = cacheVariables;
   }
@@ -135,7 +142,6 @@ export function legacyConfigToConfigurePreset(
     }
   };
 
-  addSetting("compileArgs", nonEmptyArray(build?.compileArgs));
   addSetting("ninjaArgs", nonEmptyArray(build?.ninjaArgs));
   addSetting("flashBaudRate", nonEmptyString(legacyConfig.flashBaudRate));
   addSetting("monitorBaudRate", nonEmptyString(legacyConfig.monitorBaudRate));

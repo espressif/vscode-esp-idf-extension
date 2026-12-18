@@ -32,6 +32,7 @@ import {
   resolveIdfBuildPathValue,
 } from "./buildPath";
 import { readParameter, readSettingsParameter } from "./idf";
+import { readCMakeDefines } from "../build/readCmakeDefines";
 import { showInfoNotificationWithAction } from "../common/customNotifications";
 import { isSettingIDFTarget } from "../espIdf/setTarget/main";
 import { pathExists, readFile } from "fs-extra";
@@ -242,7 +243,7 @@ export async function getProjectDescriptionJson(
  *
  * Lookup order:
  * 1) `configFile` from `project_description.json` (if present and exists),
- * 2) `idf.sdkconfigFilePath` setting for the workspace,
+ * 2) the `SDKCONFIG` entry in `idf.cmakeDefines`,
  * 3) `${workspace}/sdkconfig` fallback.
  * @param {vscode.Uri} workspacePath - Workspace URI to resolve the sdkconfig file path for.
  * @returns {Promise<string>}
@@ -260,14 +261,10 @@ export async function getSDKConfigFilePath(
         return configFilePath;
       }
     }
-    let sdkconfigFilePath = readParameter(
-      "idf.sdkconfigFilePath",
-      workspacePath
-    ) as string;
-    if (!sdkconfigFilePath) {
-      sdkconfigFilePath = join(workspacePath.fsPath, "sdkconfig");
-    }
-    return sdkconfigFilePath;
+    const sdkconfigFilePath = readCMakeDefines(workspacePath).find(
+      (define) => define.key === "SDKCONFIG"
+    )?.value;
+    return sdkconfigFilePath || join(workspacePath.fsPath, "sdkconfig");
   } catch (error) {
     const errMsg =
       error && typeof error === "object" && "message" in error
