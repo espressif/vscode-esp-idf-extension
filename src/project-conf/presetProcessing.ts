@@ -146,15 +146,28 @@ function expandCacheVariableString(
     substituteVariablesInConfigurePreset(value, workspaceFolder, preset) ??
     value;
   const isPathVariable = key === "SDKCONFIG" || key.includes("PATH");
-  if (
-    resolvePaths &&
-    isPathVariable &&
-    substituted &&
-    !path.isAbsolute(substituted)
-  ) {
-    return path.join(workspaceFolder.fsPath, substituted);
+  if (!resolvePaths || !isPathVariable || !substituted) {
+    return substituted;
   }
-  return substituted;
+  // CMAKE_PREFIX_PATH and other CMake path lists are `;`-separated. Joining
+  // the whole value would collapse every entry after the first.
+  if (key !== "SDKCONFIG" && substituted.includes(";")) {
+    return substituted
+      .split(";")
+      .map((entry) => resolveRelativePresetPath(entry, workspaceFolder))
+      .join(";");
+  }
+  return resolveRelativePresetPath(substituted, workspaceFolder);
+}
+
+function resolveRelativePresetPath(
+  entry: string,
+  workspaceFolder: Uri
+): string {
+  if (!entry || path.isAbsolute(entry)) {
+    return entry;
+  }
+  return path.join(workspaceFolder.fsPath, entry);
 }
 
 function processConfigurePresetEnvironment(

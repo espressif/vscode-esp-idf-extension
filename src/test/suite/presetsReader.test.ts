@@ -605,4 +605,31 @@ suite("typed configure preset cache variables", () => {
       value: join(workspace.fsPath, "build/extra"),
     });
   });
+
+  test("resolves each CMAKE_PREFIX_PATH entry and keeps SDKCONFIG as one path", () => {
+    const workspace = Uri.file(join(tmpdir(), "typed-cache"));
+    const processed = processConfigurePresetVariables(
+      {
+        name: "typed",
+        cacheVariables: {
+          CMAKE_PREFIX_PATH: { type: "PATH", value: "deps/a;deps/b" },
+          SDKCONFIG: "sdkconfig.prod",
+        },
+      },
+      workspace,
+      true
+    );
+
+    assert.deepStrictEqual(processed.cacheVariables.CMAKE_PREFIX_PATH, {
+      type: "PATH",
+      value: [
+        join(workspace.fsPath, "deps/a"),
+        join(workspace.fsPath, "deps/b"),
+      ].join(";"),
+    });
+    assert.strictEqual(
+      processed.cacheVariables.SDKCONFIG,
+      join(workspace.fsPath, "sdkconfig.prod")
+    );
+  });
 });

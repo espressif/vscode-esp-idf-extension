@@ -354,6 +354,90 @@ suite("migrateLegacyBuildSettings", () => {
     );
   });
 
+  test("workspace ninja args without a job count keep an inherited buildJobs", async () => {
+    const updates = await runWith({
+      "idf.buildJobs": { globalValue: 4 },
+      "idf.ninjaArgs": { workspaceValue: ["-v"] },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+  });
+
+  test("folder ninja args keep an inherited buildJobs when a nearer ninja count would replace it", async () => {
+    const updates = await runWith(
+      {
+        "idf.buildJobs": { globalValue: 4 },
+        "idf.ninjaArgs": {
+          workspaceValue: ["-j", "8"],
+          workspaceFolderValue: ["-v"],
+        },
+      },
+      [{ uri: { fsPath: "/ws" }, name: "ws", index: 0 }]
+    );
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 8,
+          target: ConfigurationTarget.Workspace,
+        },
+        {
+          key: "idf.buildJobs",
+          value: 4,
+          target: ConfigurationTarget.WorkspaceFolder,
+        },
+      ]
+    );
+  });
+
+  test("workspace ninja args without a job count still suppress a count migrated from ninja", async () => {
+    const updates = await runWith({
+      "idf.buildJobs": { globalValue: 0 },
+      "idf.ninjaArgs": {
+        globalValue: ["-j", "8"],
+        workspaceValue: [],
+      },
+    });
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 8,
+          target: ConfigurationTarget.Global,
+        },
+        {
+          key: "idf.buildJobs",
+          value: 0,
+          target: ConfigurationTarget.Workspace,
+        },
+      ]
+    );
+  });
+
+  test("workspace ninja args without a job count do not invent a zero buildJobs", async () => {
+    const updates = await runWith({
+      "idf.ninjaArgs": { workspaceValue: ["-v"] },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+  });
+
   test("workspace sdkconfig keeps inherited compiler arguments", async () => {
     const updates = await runWith({
       "idf.cmakeCompilerArgs": { globalValue: ["-DFOO=bar"] },

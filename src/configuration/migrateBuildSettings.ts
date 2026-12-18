@@ -85,10 +85,18 @@ type LegacySnapshot = {
   sdkconfigDefaults: unknown;
   cmakeCompilerArgs: unknown;
   ninjaArgs: unknown;
+  /** Explicit `idf.buildJobs` before any scope is migrated. */
+  buildJobs: unknown;
+  /**
+   * Explicit `idf.buildJobs` after this scope's migration.
+   * Absent when the scope still inherits.
+   */
+  resolvedBuildJobs?: number;
 };
 
 function readSnapshot(scope: ScopeConfig): LegacySnapshot {
   const config = getConfigurationForScope(scope);
+  const buildJobs = explicitValue(config, "idf.buildJobs", scope.property);
   return {
     scope,
     sdkconfigFilePath: explicitValue(
@@ -107,6 +115,8 @@ function readSnapshot(scope: ScopeConfig): LegacySnapshot {
       scope.property
     ),
     ninjaArgs: explicitValue(config, "idf.ninjaArgs", scope.property),
+    buildJobs,
+    resolvedBuildJobs: typeof buildJobs === "number" ? buildJobs : undefined,
   };
 }
 
@@ -125,6 +135,35 @@ function parentSnapshots(
     ];
   }
   return [];
+}
+
+/**
+ * Jobless `idf.ninjaArgs` replaced the parent list. Write 0 when the count this
+ * scope would inherit exists only because a parent `-j` was migrated. A positive
+ * `idf.buildJobs` already in effect before migration was not blocked by those
+ * arguments; copy it only when a nearer migrated `-j` would hide it.
+ */
+function inheritedBuildJobsOverride(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[]
+): number | undefined {
+  let effective: number | undefined;
+  let after: number | undefined;
+  for (const parent of parentSnapshots(snapshot, snapshots)) {
+    if (effective === undefined && typeof parent.buildJobs === "number") {
+      effective = parent.buildJobs;
+    }
+    if (after === undefined && parent.resolvedBuildJobs !== undefined) {
+      after = parent.resolvedBuildJobs;
+    }
+  }
+  if (typeof effective === "number" && effective > 0) {
+    return after === effective ? undefined : effective;
+  }
+  if (typeof after === "number" && after > 0) {
+    return 0;
+  }
+  return undefined;
 }
 
 /**
@@ -215,6 +254,7 @@ async function migrateSnapshot(
       typeof existingJobs === "number" && existingJobs > 0;
     if (!keepsExistingJobs && parsed.jobs) {
       await config.update("idf.buildJobs", parsed.jobs, scope.target);
+      snapshot.resolvedBuildJobs = parsed.jobs;
       Logger.info(
         `Migrated idf.ninjaArgs to idf.buildJobs ${parsed.jobs} at ${scope.property}`,
         "migrateBuildSettings"
@@ -224,9 +264,11 @@ async function migrateSnapshot(
       !parsed.jobs &&
       scope.property !== "globalValue"
     ) {
-      // An explicit 0 blocks a parent job count. Clearing ninjaArgs alone would
-      // expose the inherited idf.buildJobs.
-      await config.update("idf.buildJobs", 0, scope.target);
+      const jobs = inheritedBuildJobsOverride(snapshot, snapshots);
+      if (jobs !== undefined) {
+        await config.update("idf.buildJobs", jobs, scope.target);
+        snapshot.resolvedBuildJobs = jobs;
+      }
     }
     if (parsed.ignored.length) {
       Logger.info(
