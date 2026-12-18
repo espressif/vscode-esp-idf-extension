@@ -41,6 +41,10 @@ import { IdfTreeDataProvider } from "../espIdf/idfComponent/treeDataProvider";
 import { parse, ParseError } from "jsonc-parser";
 import { updateJsonPreservingComments } from "../jsonc/updateJsonPreservingComments";
 import { updateCurrentIdfEnvVar } from "./env";
+import {
+  readBoardManagerDefaultsValue,
+  resolveIdfTarget,
+} from "../espIdf/boardManager/defaults";
 
 /** Parsed subset of build/project_description.json; fields are optional for partial or evolving schemas. */
 export interface IProjectDescription {
@@ -380,8 +384,10 @@ export async function getProjectMapFilePath(
 
 /**
  * Returns the IDF target from `sdkconfig` (`CONFIG_IDF_TARGET`) if available.
- * If not available, uses `idf.customExtraVars.IDF_TARGET`; if still missing, returns `"esp32"`.
+ * If not, uses `CONFIG_IDF_TARGET` from `components/gen_bmgr_codes/board_manager.defaults`,
+ * then `idf.customExtraVars.IDF_TARGET`, then `"esp32"`.
  * Updates `statusItem.text` with the resolved IDF target when `statusItem` is provided.
+ * Does not write settings. Callers that select a board update `IDF_TARGET` themselves.
  * @param {Uri} workspacePath - Workspace URI to get the IDF target from its SDK configuration.
  * @param {StatusBarItem} [statusItem] - Optional status bar item to update with the resolved IDF target.
  * @returns {Promise<string>} - The resolved IDF target.
@@ -390,55 +396,55 @@ export async function getIdfTargetFromSdkconfig(
   workspacePath: Uri,
   statusItem?: StatusBarItem
 ) {
+  let sdkconfigIdfTarget = "";
   try {
     const configIdfTarget = await getConfigValueFromSDKConfig(
       "CONFIG_IDF_TARGET",
       workspacePath
     );
-    let idfTarget = configIdfTarget.replace(/\"/g, "");
-    const customExtraVars = readParameter(
-      "idf.customExtraVars",
-      workspacePath
-    ) as { [key: string]: string };
-    const customIdfTarget = customExtraVars["IDF_TARGET"];
-
-    if (idfTarget && customIdfTarget && idfTarget !== customIdfTarget) {
-      if (!isSettingIDFTarget) {
-        showInfoNotificationWithAction(
-          l10n.t(
-            'IDF_TARGET mismatch: SDKConfig value is "{0}" but settings value is "{1}".',
-            idfTarget,
-            customIdfTarget
-          ),
-          l10n.t("Set IDF_TARGET"),
-          () => commands.executeCommand("espIdf.setTarget")
-        );
-      }
-    }
-
-    if (!idfTarget) {
-      idfTarget = customIdfTarget;
-    }
-    if (!idfTarget) {
-      idfTarget = "esp32";
-    }
-    if (statusItem) {
-      statusItem.text = "$(chip) " + idfTarget;
-    }
-    updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
-    return idfTarget;
-  } catch (error) {
-    const customExtraVars = readParameter(
-      "idf.customExtraVars",
-      workspacePath
-    ) as { [key: string]: string };
-    let idfTarget = customExtraVars["IDF_TARGET"] || "esp32";
-    if (statusItem) {
-      statusItem.text = `$(chip) ${idfTarget}`;
-    }
-    updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
-    return idfTarget;
+    sdkconfigIdfTarget = configIdfTarget.replace(/\"/g, "");
+  } catch {
+    sdkconfigIdfTarget = "";
   }
+
+  const customExtraVars = readParameter("idf.customExtraVars", workspacePath);
+  const customIdfTarget =
+    customExtraVars &&
+    typeof customExtraVars === "object" &&
+    !Array.isArray(customExtraVars)
+      ? (customExtraVars as { [key: string]: string })["IDF_TARGET"]
+      : undefined;
+
+  if (
+    sdkconfigIdfTarget &&
+    customIdfTarget &&
+    sdkconfigIdfTarget !== customIdfTarget &&
+    !isSettingIDFTarget
+  ) {
+    showInfoNotificationWithAction(
+      l10n.t(
+        'IDF_TARGET mismatch: SDKConfig value is "{0}" but settings value is "{1}".',
+        sdkconfigIdfTarget,
+        customIdfTarget
+      ),
+      l10n.t("Set IDF_TARGET"),
+      () => commands.executeCommand("espIdf.setTarget")
+    );
+  }
+
+  const boardDefaultsTarget = sdkconfigIdfTarget
+    ? ""
+    : readBoardManagerDefaultsValue(workspacePath.fsPath, "CONFIG_IDF_TARGET");
+  const idfTarget = resolveIdfTarget({
+    sdkconfigTarget: sdkconfigIdfTarget,
+    boardDefaultsTarget,
+    settingsTarget: customIdfTarget || "",
+  });
+  if (statusItem) {
+    statusItem.text = "$(chip) " + idfTarget;
+  }
+  updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
+  return idfTarget;
 }
 
 /**
