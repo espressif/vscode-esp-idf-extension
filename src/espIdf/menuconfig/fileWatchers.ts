@@ -82,4 +82,23 @@ export function addMenuConfigFileWatchers(context: ExtensionContext) {
   );
   context.subscriptions.push(sdkDeleteWatchDisposable);
   context.subscriptions.push(sdkconfigWatcher);
+
+  const sdkconfigDefaultsWatcher = workspace.createFileSystemWatcher(
+    "**/sdkconfig.defaults"
+  );
+  const updateTargetFromDefaults = async (e: Uri) => {
+    const workspaceFolder = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+    if (workspaceFolder && e.fsPath.includes(workspaceFolder.uri.fsPath)) {
+      await getIdfTargetFromSdkconfig(
+        workspaceFolder.uri,
+        statusBarItems["target"]
+      );
+    }
+  };
+  context.subscriptions.push(
+    sdkconfigDefaultsWatcher,
+    sdkconfigDefaultsWatcher.onDidCreate(updateTargetFromDefaults),
+    sdkconfigDefaultsWatcher.onDidChange(updateTargetFromDefaults),
+    sdkconfigDefaultsWatcher.onDidDelete(updateTargetFromDefaults)
+  );
 }

@@ -22,11 +22,18 @@ import { addProcessTask } from "../taskManager/taskManager";
 import { ESP } from "../config";
 import type { Uri } from "vscode";
 import { readParameter } from "../configuration/idf";
-import { getIdfBuildPath } from "../configuration/workspace";
-import { runValidationBeforeBuild } from "./validation";
+import {
+  getIdfBuildPath,
+  getIdfTargetFromSdkconfig,
+} from "../configuration/workspace";
+import {
+  runValidationBeforeBuild,
+  saveBeforeBuildIfEnabled,
+} from "./validation";
 import { enqueueCompileTaskIfNoCache } from "./cmakeConfigure";
 import { buildFinishFlashCmd } from "./buildFinishFlashCmd";
 import { getCurrentIdfConfiguration } from "../configuration/env";
+import { statusBarItems } from "../statusBar";
 
 export class BuildTask {
   private currentWorkspace: Uri;
@@ -40,16 +47,19 @@ export class BuildTask {
    * before this pipeline runs.
    */
   public async build(buildType?: ESP.PartitionType): Promise<void> {
-    const modifiedEnv = getCurrentIdfConfiguration();
     const buildDirPath = getIdfBuildPath(this.currentWorkspace);
     await ensureDir(buildDirPath);
-    const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(
-      modifiedEnv,
-      this.currentWorkspace
-    );
-
+    await saveBeforeBuildIfEnabled(this.currentWorkspace);
     const cmakeCachePath = join(buildDirPath, "CMakeCache.txt");
     const cmakeCacheExists = await pathExists(cmakeCachePath);
+    if (!cmakeCacheExists) {
+      await getIdfTargetFromSdkconfig(
+        this.currentWorkspace,
+        statusBarItems["target"]
+      );
+    }
+    const modifiedEnv = getCurrentIdfConfiguration();
+    const { cmakeBin, ninjaBin } = await runValidationBeforeBuild(modifiedEnv);
 
     if (!cmakeCacheExists) {
       await enqueueCompileTaskIfNoCache(

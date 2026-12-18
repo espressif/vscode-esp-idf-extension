@@ -22,10 +22,9 @@ import { getToolchainToolName, isBinInPath } from "../utils";
 import { readParameter } from "../configuration/idf";
 import { Uri, workspace } from "vscode";
 
-export async function runValidationBeforeBuild(
-  envVariables: NodeJS.ProcessEnv,
+export async function saveBeforeBuildIfEnabled(
   currentWorkspace: Uri
-): Promise<{ cmakeBin: string; ninjaBin: string }> {
+): Promise<void> {
   try {
     const shallSaveBeforeBuild = readParameter(
       "idf.saveBeforeBuild",
@@ -40,6 +39,11 @@ export async function runValidationBeforeBuild(
     Logger.error(errorMessage, error as Error, "build saveBeforeBuild");
     Logger.warnNotify(errorMessage);
   }
+}
+
+export async function runValidationBeforeBuild(
+  envVariables: NodeJS.ProcessEnv
+): Promise<{ cmakeBin: string; ninjaBin: string }> {
   const canAccessCMake = await isBinInPath("cmake", envVariables);
   if (canAccessCMake === "") {
     throw idfToolNotFound("cmake");
