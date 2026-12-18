@@ -1,5 +1,3 @@
-.. _esp board manager:
-
 ESP Board Manager
 =================
 
@@ -9,8 +7,8 @@ ESP Board Manager
 
 默认扫描路径之外的目录可通过 ``idf.py bmgr -c`` 加入。请参阅 `开发板源目录与扫描路径 <https://docs.espressif.com/projects/esp-board-manager/zh_CN/latest/programming-guide/board-path-priority.html>`_。
 
-要求
-----
+Board Manager 要求
+------------------
 
 ``esp-bmgr-assist`` 必须安装在此扩展所使用的 ESP-IDF Python 环境中。**ESP-IDF：列出 ESP Board Manager 开发板**、**ESP-IDF：选择 ESP Board Manager 开发板并生成代码** 和 **ESP-IDF：清理 ESP Board Manager 生成的代码** 只检查该包。若未安装，扩展会显示警告并提供 **配置工程**，该操作会运行 **ESP-IDF：为当前 ESP-IDF 工程配置 ESP Board Manager**。
 
@@ -71,8 +69,8 @@ ESP Board Manager
         "/path/to/custom/boards"
     ]
 
-使用方法
---------
+Board Manager 使用方法
+----------------------
 
 1. 当未安装 ``esp-bmgr-assist``，或工程尚未提供 ``esp_board_manager`` 时，运行 **ESP-IDF：为当前 ESP-IDF 工程配置 ESP Board Manager**。
 2. 当开发板位于默认扫描路径之外时，运行 **ESP-IDF：选择 ESP Board Manager 自定义开发板路径**，或设置 **idf.boardManagerCustomBoardPaths**。

@@ -289,8 +289,8 @@ ESP Rainmaker 设置
     * - **idf.uncoveredDarkTheme**
       - 未覆盖行背景色（深色主题）（默认：``rgba(255,0,0,0.1)``）。作用域：Resource。
 
-ESP Board Manager
------------------
+ESP Board Manager 设置
+----------------------
 
 .. list-table::
     :widths: 25 75
