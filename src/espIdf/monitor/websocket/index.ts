@@ -65,14 +65,21 @@ export async function startWithWebSocket(
   if (IdfMonitorWebSocketServer) {
     IdfMonitorWebSocketServer.close();
   }
-  IdfMonitorWebSocketServer = new WSServer(wsPort);
-  IdfMonitorWebSocketServer.on("started", async () => {
-    IDFMonitor.updateConfiguration(monitorConfigResult.config);
-    await interruptMonitorWithDelay(
-      monitorConfigResult.config.workspaceFolder.uri
-    );
-    await IDFMonitor.start();
-  })
+  const wsServer = new WSServer(wsPort);
+  IdfMonitorWebSocketServer = wsServer;
+  wsServer
+    .on("started", async () => {
+      try {
+        IDFMonitor.updateConfiguration(monitorConfigResult.config);
+        await interruptMonitorWithDelay(
+          monitorConfigResult.config.workspaceFolder.uri
+        );
+        await IDFMonitor.start();
+      } catch (err) {
+        wsServer.close();
+        await handleError(LAUNCH_WS_MONITOR_COMMAND, err);
+      }
+    })
     .on("core-dump-detected", (resp) =>
       handleWsCoreDumpDetected(
         {
@@ -94,9 +101,10 @@ export async function startWithWebSocket(
       )
     )
     .on("close", () => {
-      IdfMonitorWebSocketServer.close();
+      wsServer.close();
     })
     .on("error", async (err) => {
+      wsServer.close();
       if (err?.message?.includes("EADDRINUSE")) {
         await handleError(
           LAUNCH_WS_MONITOR_COMMAND,
@@ -105,7 +113,6 @@ export async function startWithWebSocket(
       } else {
         await handleError(LAUNCH_WS_MONITOR_COMMAND, err);
       }
-      IdfMonitorWebSocketServer.close();
     });
-  IdfMonitorWebSocketServer.start();
+  wsServer.start();
 }

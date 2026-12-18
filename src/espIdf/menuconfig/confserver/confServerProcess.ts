@@ -17,6 +17,8 @@
  */
 
 import { ChildProcess, spawn } from "child_process";
+import treeKill from "tree-kill";
+import { waitForProcessExit } from "../../../common/processExit";
 import { EventEmitter } from "events";
 import { Logger } from "../../../common/logger";
 import { OutputChannel } from "../../../common/outputChannel";
@@ -60,6 +62,18 @@ import { buildIdfPyConfigSubcommandArgs } from "../../common/idfPySubCmdBuilder"
 import { requireIdfPath, resolvePythonForIdfPy } from "../validation";
 
 const CONFSERVER_COMMAND_ID = "espIdf.menuconfig.confserver";
+
+function killConfserverProcess(
+  proc: ChildProcess,
+  signal: "SIGTERM" | "SIGKILL"
+): void {
+  if (proc.pid !== undefined) {
+    treeKill(proc.pid, signal);
+    return;
+  }
+  proc.kill(signal);
+}
+
 const PROTOCOL_ERROR_NOTIFY_MS = 300;
 const PROTOCOL_ERROR_DETAIL_MAX_CHARS = 200;
 
@@ -145,6 +159,10 @@ export class ConfserverProcess {
       ConfserverProcess.instance.kconfigsMenus &&
       ConfserverProcess.instance.kconfigsMenus.length > 0
     );
+  }
+
+  public static isRunning(): boolean {
+    return ConfserverProcess.instance !== null;
   }
 
   public static isSavedByUI() {
@@ -375,13 +393,26 @@ export class ConfserverProcess {
         proc.stderr?.removeAllListeners();
         proc.removeAllListeners();
         proc.stdin?.destroy();
-        proc.kill("SIGTERM");
+        killConfserverProcess(proc, "SIGTERM");
       }
       ConfserverProcess.instance.confServerProcess = null;
       ConfserverProcess.instance = null;
     }
     if (MenuConfigPanel.currentPanel) {
       MenuConfigPanel.currentPanel.dispose();
+    }
+  }
+
+  public static async disposeAndWait(timeoutMs: number): Promise<void> {
+    const proc = ConfserverProcess.instance?.confServerProcess ?? null;
+    ConfserverProcess.dispose();
+    if (!proc) {
+      return;
+    }
+    const exited = await waitForProcessExit(proc, timeoutMs);
+    if (!exited) {
+      killConfserverProcess(proc, "SIGKILL");
+      await waitForProcessExit(proc, timeoutMs);
     }
   }
   public static confserverVersion: number = 2;
