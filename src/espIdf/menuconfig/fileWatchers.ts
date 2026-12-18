@@ -18,7 +18,7 @@
 
 import { ExtensionContext, Uri, workspace } from "vscode";
 import { ConfserverProcess } from "./confserver/confServerProcess";
-import { statusBarItems } from "../../statusBar";
+import { statusBarItems, updateBoardStatusBarItem } from "../../statusBar";
 import { getIdfTargetFromSdkconfig } from "../../configuration/workspace";
 import { ESP } from "../../config";
 
@@ -60,6 +60,7 @@ export function addMenuConfigFileWatchers(context: ExtensionContext) {
         workspaceFolder.uri,
         statusBarItems["target"]
       );
+      updateBoardStatusBarItem(workspaceFolder.uri);
     }
   };
   const sdkCreateWatchDisposable = sdkconfigWatcher.onDidCreate(
@@ -77,6 +78,7 @@ export function addMenuConfigFileWatchers(context: ExtensionContext) {
           workspaceFolder.uri,
           statusBarItems["target"]
         );
+        updateBoardStatusBarItem(workspaceFolder.uri);
       }
     }
   );

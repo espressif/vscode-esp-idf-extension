@@ -27,7 +27,15 @@ import {
   manifestDeclaresBoardManager,
   projectProvidesBoardManager,
 } from "../../espIdf/boardManager/manifest";
-import { parseBoardList } from "../../espIdf/boardManager/parseBoardList";
+import {
+  boardPickDescription,
+  parseBoardList,
+} from "../../espIdf/boardManager/parseBoardList";
+import {
+  readBoardManagerDefaultsValue,
+  readConfigAssignment,
+  resolveIdfTarget,
+} from "../../espIdf/boardManager/defaults";
 
 suite("board manager", () => {
   suite("parseBoardList", () => {
@@ -96,6 +104,158 @@ suite("board manager", () => {
       assert.deepStrictEqual(
         parseBoardList("Found 0 board(s):\nNo boards found!"),
         []
+      );
+    });
+
+    test("uses the board directory path when custom roots share a leaf name", () => {
+      const output = [
+        "Customer Boards:",
+        " boards (../col1/boards):",
+        "  [46] dup_board",
+        " boards (../col2/boards):",
+        "  [47] dup_board",
+        "",
+      ].join("\n");
+
+      const boards = parseBoardList(output);
+      assert.deepStrictEqual(
+        boards.map((board) => ({
+          selector: board.selector,
+          description: boardPickDescription(board),
+        })),
+        [
+          {
+            selector: "../col1/boards/dup_board",
+            description: "boards (../col1/boards)",
+          },
+          {
+            selector: "../col2/boards/dup_board",
+            description: "boards (../col2/boards)",
+          },
+        ]
+      );
+    });
+
+    test("uses the index when a repeated source has no path", () => {
+      const output = [
+        " boards:",
+        "  [4] dup_board",
+        " boards:",
+        "  [5] dup_board",
+        "",
+      ].join("\n");
+
+      assert.deepStrictEqual(
+        parseBoardList(output).map((board) => board.selector),
+        ["4", "5"]
+      );
+    });
+  });
+
+  suite("board manager defaults", () => {
+    test("reads the last assignment and ignores comments", () => {
+      const content = [
+        '# CONFIG_IDF_TARGET="esp32"',
+        'CONFIG_IDF_TARGET="esp32"',
+        '# BMGR_CONFIG_OVERRIDE by section: CONFIG_IDF_TARGET="esp32"',
+        'CONFIG_IDF_TARGET="esp32s3"',
+        "CONFIG_ESP_BOARD_NAME='esp32_s3_korvo_2_3'",
+      ].join("\n");
+
+      assert.strictEqual(
+        readConfigAssignment(content, "CONFIG_IDF_TARGET"),
+        "esp32s3"
+      );
+      assert.strictEqual(
+        readConfigAssignment(content, "CONFIG_ESP_BOARD_NAME"),
+        "esp32_s3_korvo_2_3"
+      );
+    });
+
+    test("reads a bare assignment", () => {
+      assert.strictEqual(
+        readConfigAssignment(
+          "CONFIG_IDF_TARGET=esp32c3\n",
+          "CONFIG_IDF_TARGET"
+        ),
+        "esp32c3"
+      );
+    });
+
+    test("reads values from board_manager.defaults", () => {
+      const projectDir = mkdtempSync(join(tmpdir(), "esp-bmgr-defaults-"));
+      try {
+        const defaultsDir = join(projectDir, "components", "gen_bmgr_codes");
+        mkdirSync(defaultsDir, { recursive: true });
+        writeFileSync(
+          join(defaultsDir, "board_manager.defaults"),
+          'CONFIG_IDF_TARGET="esp32c3"\nCONFIG_ESP_BOARD_NAME="esp32_c3_lcdkit"\n'
+        );
+        assert.strictEqual(
+          readBoardManagerDefaultsValue(projectDir, "CONFIG_IDF_TARGET"),
+          "esp32c3"
+        );
+        assert.strictEqual(
+          readBoardManagerDefaultsValue(projectDir, "CONFIG_ESP_BOARD_NAME"),
+          "esp32_c3_lcdkit"
+        );
+      } finally {
+        rmSync(projectDir, { recursive: true, force: true });
+      }
+    });
+
+    test("returns an empty string when board_manager.defaults is absent", () => {
+      const projectDir = mkdtempSync(join(tmpdir(), "esp-bmgr-defaults-"));
+      try {
+        assert.strictEqual(
+          readBoardManagerDefaultsValue(projectDir, "CONFIG_IDF_TARGET"),
+          ""
+        );
+      } finally {
+        rmSync(projectDir, { recursive: true, force: true });
+      }
+    });
+
+    test("board defaults win only when sdkconfig has no target", () => {
+      assert.strictEqual(
+        resolveIdfTarget({
+          sdkconfigTarget: "",
+          boardDefaultsTarget: "esp32c3",
+          settingsTarget: "esp32",
+        }),
+        "esp32c3"
+      );
+      assert.strictEqual(
+        resolveIdfTarget({
+          sdkconfigTarget: "",
+          boardDefaultsTarget: "esp32s3",
+          settingsTarget: "",
+        }),
+        "esp32s3"
+      );
+      assert.strictEqual(
+        resolveIdfTarget({
+          sdkconfigTarget: "esp32",
+          boardDefaultsTarget: "esp32c3",
+          settingsTarget: "esp32s3",
+        }),
+        "esp32"
+      );
+      assert.strictEqual(
+        resolveIdfTarget({
+          sdkconfigTarget: "",
+          boardDefaultsTarget: "",
+          settingsTarget: "esp32c6",
+        }),
+        "esp32c6"
+      );
+      assert.strictEqual(
+        resolveIdfTarget({
+          sdkconfigTarget: "",
+          boardDefaultsTarget: "",
+          settingsTarget: "",
+        }),
+        "esp32"
       );
     });
   });

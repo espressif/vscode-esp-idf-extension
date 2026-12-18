@@ -44,6 +44,9 @@ import {
   getVirtualEnvPythonPath,
 } from "../../configuration/env";
 import { readParameter, writeParameter } from "../../configuration/idf";
+import { getIdfTargetFromSdkconfig } from "../../configuration/workspace";
+import { updateCurrentProfileIdfTarget } from "../../project-conf";
+import { statusBarItems, updateBoardStatusBarItem } from "../../statusBar";
 import { tryGetPythonPackageVersion } from "../../python/packageVersion";
 import { spawn } from "../../utils";
 import { buildBmgrInvocationArgs, customBoardPathArgs } from "./bmgrArgs";
@@ -51,7 +54,12 @@ import {
   ESP_BOARD_MANAGER_DEPENDENCY,
   projectProvidesBoardManager,
 } from "./manifest";
-import { BoardListEntry, parseBoardList } from "./parseBoardList";
+import { readBoardManagerDefaultsValue } from "./defaults";
+import {
+  boardPickDescription,
+  BoardListEntry,
+  parseBoardList,
+} from "./parseBoardList";
 
 const ESP_BMGR_ASSIST_PACKAGE = "esp-bmgr-assist";
 const CUSTOM_BOARD_PATHS_SETTING = "idf.boardManagerCustomBoardPaths";
@@ -146,6 +154,9 @@ async function selectBoard() {
         boardManagerArgs(project, ["-b", selector]),
         cancelToken
       );
+      await syncSelectedBoardTarget(project);
+      await getIdfTargetFromSdkconfig(project, statusBarItems["target"]);
+      updateBoardStatusBarItem(project);
       Logger.infoNotify(
         l10n.t(
           "Generated code for board {board} in components/gen_bmgr_codes. Switching boards clears sdkconfig.",
@@ -178,6 +189,7 @@ async function cleanGeneratedCode() {
         return;
       }
       await runBmgr(project, ["-x"], cancelToken);
+      updateBoardStatusBarItem(project);
       Logger.infoNotify(l10n.t("Cleaned ESP Board Manager generated code."));
     }
   );
@@ -379,6 +391,33 @@ async function writeCustomBoardPaths(folder: WorkspaceFolder, paths: string[]) {
   );
 }
 
+async function syncSelectedBoardTarget(project: Uri) {
+  const chip = readBoardManagerDefaultsValue(
+    project.fsPath,
+    "CONFIG_IDF_TARGET"
+  );
+  if (!chip) {
+    return;
+  }
+  const folder = selectedWorkspaceFolder();
+  const current = readParameter("idf.customExtraVars", folder);
+  const customExtraVars =
+    current && typeof current === "object" && !Array.isArray(current)
+      ? { ...(current as { [key: string]: string }) }
+      : {};
+  if (customExtraVars["IDF_TARGET"] === chip) {
+    return;
+  }
+  customExtraVars["IDF_TARGET"] = chip;
+  await writeParameter(
+    "idf.customExtraVars",
+    customExtraVars,
+    ConfigurationTarget.WorkspaceFolder,
+    folder
+  );
+  await updateCurrentProfileIdfTarget(chip, project);
+}
+
 function requirePython(): string {
   const pythonBinPath = getVirtualEnvPythonPath();
   if (!pythonBinPath) {
@@ -406,7 +445,7 @@ async function pickBoard(
   const picked = await window.showQuickPick<BoardPickItem>(
     boards.map((board) => ({
       label: `[${board.index}] ${board.name}`,
-      description: board.source,
+      description: boardPickDescription(board),
       selector: board.selector,
     })),
     {
