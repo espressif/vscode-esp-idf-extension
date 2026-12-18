@@ -1,0 +1,184 @@
+/*
+ * Project: ESP-IDF VSCode Extension
+ * Copyright 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+const BOARD_LINE = /\[(\d+)\]\s+([A-Za-z0-9_.-]+)/;
+const IDF_LOG_PREFIX = /^[A-Z]\s+\(\d+\)\s+[^:]+:\s?([\s\S]*)$/;
+const PYTHON_LOG_PREFIX = /^(?:DEBUG|INFO|WARNING|ERROR|WARN):[^:]+:\s?([\s\S]*)$/;
+
+export interface BoardListEntry {
+  index: number;
+  name: string;
+  source?: string;
+  /** Path in a `source (path):` header. The path itself is not a `-b` filter. */
+  location?: string;
+  /**
+   * Value passed to `idf.py bmgr -b`. Duplicate names use `source/name`.
+   * When that pair still matches more than one board, this is the board
+   * directory path, or the index when the listing has no path.
+   */
+  selector: string;
+}
+
+interface ListedBoard {
+  index: number;
+  name: string;
+  source?: string;
+  location?: string;
+}
+
+/**
+ * `idf.py bmgr -l` groups boards under source headers and prints ` [index] name`.
+ * The same name can appear in more than one source; a bare `-b name` then fails.
+ * Custom roots that share a leaf name are printed as `boards (../col1/boards):`.
+ * `boards/dup_board` matches every one of them, so the selector is the board path.
+ */
+export function parseBoardList(output: string): BoardListEntry[] {
+  const partial: ListedBoard[] = [];
+  let source: string | undefined;
+  let location: string | undefined;
+
+  for (const line of output.split(/\r?\n/)) {
+    const board = line.match(BOARD_LINE);
+    if (board) {
+      partial.push({
+        index: Number(board[1]),
+        name: board[2],
+        source,
+        location,
+      });
+      continue;
+    }
+    const header = groupSource(line);
+    if (header) {
+      source = header.source;
+      location = header.location;
+    }
+  }
+
+  const nameCounts = new Map<string, number>();
+  const qualifiedCounts = new Map<string, number>();
+  for (const entry of partial) {
+    nameCounts.set(entry.name, (nameCounts.get(entry.name) ?? 0) + 1);
+    const qualified = qualifiedSelector(entry);
+    if (qualified) {
+      qualifiedCounts.set(qualified, (qualifiedCounts.get(qualified) ?? 0) + 1);
+    }
+  }
+
+  return partial.map((entry) => ({
+    ...entry,
+    selector: boardSelector(entry, partial, nameCounts, qualifiedCounts),
+  }));
+}
+
+/** Quick-pick description. Includes the header path so shared leaf names differ. */
+export function boardPickDescription(
+  board: BoardListEntry
+): string | undefined {
+  if (board.source && board.location) {
+    return `${board.source} (${board.location})`;
+  }
+  return board.location ?? board.source;
+}
+
+function boardSelector(
+  entry: ListedBoard,
+  boards: ListedBoard[],
+  nameCounts: Map<string, number>,
+  qualifiedCounts: Map<string, number>
+): string {
+  const qualified = qualifiedSelector(entry);
+  const nameDuplicated = (nameCounts.get(entry.name) ?? 0) > 1;
+  if (!nameDuplicated || !qualified) {
+    return entry.name;
+  }
+  const qualifiedDuplicated = (qualifiedCounts.get(qualified) ?? 0) > 1;
+  if (!qualifiedDuplicated) {
+    return qualified;
+  }
+  if (!entry.location) {
+    return String(entry.index);
+  }
+  const sharesLocation = boards.some(
+    (other) =>
+      other !== entry &&
+      other.location === entry.location &&
+      qualifiedSelector(other) === qualified
+  );
+  if (sharesLocation) {
+    return String(entry.index);
+  }
+  return boardDirectorySelector(entry.location, entry.name);
+}
+
+function qualifiedSelector(entry: ListedBoard): string | undefined {
+  if (!entry.source) {
+    return undefined;
+  }
+  return `${entry.source}/${entry.name}`;
+}
+
+function boardDirectorySelector(location: string, name: string): string {
+  const trimmed = location.trim().replace(/[\\/]+$/, "");
+  const separator =
+    trimmed.includes("\\") && !trimmed.includes("/") ? "\\" : "/";
+  return `${trimmed}${separator}${name}`;
+}
+
+function groupSource(
+  line: string
+): { source: string; location?: string } | undefined {
+  const text = linePayload(line).trim();
+  if (!text.endsWith(":")) {
+    return undefined;
+  }
+  const label = text.slice(0, -1).trim();
+  if (!label || isSectionTitle(label)) {
+    return undefined;
+  }
+  const located = label.match(/^(.*)\s+\(([^)]+)\)\s*$/);
+  if (!located) {
+    return { source: label };
+  }
+  const source = located[1].trim();
+  const location = located[2].trim();
+  if (!source || !location || isSectionTitle(source)) {
+    return undefined;
+  }
+  return { source, location };
+}
+
+function linePayload(line: string): string {
+  const idfLog = line.match(IDF_LOG_PREFIX);
+  if (idfLog) {
+    return idfLog[1];
+  }
+  const pythonLog = line.match(PYTHON_LOG_PREFIX);
+  if (pythonLog) {
+    return pythonLog[1];
+  }
+  return line;
+}
+
+function isSectionTitle(label: string): boolean {
+  const lower = label.toLowerCase();
+  return (
+    lower === "board components" ||
+    lower === "customer boards" ||
+    /^found \d+/.test(lower)
+  );
+}

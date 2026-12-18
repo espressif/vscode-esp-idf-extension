@@ -74,6 +74,30 @@ function isMetadataImportFailure(error: unknown): boolean {
   );
 }
 
+/** importlib reports a missing distribution this way. It is not a probe failure. */
+function isPackageNotFound(error: unknown): boolean {
+  const text = capturedProcessText(error);
+  return (
+    text.includes("PackageNotFoundError") ||
+    text.includes("No package metadata was found for")
+  );
+}
+
+export type PythonPackageSnippetRunner = (
+  pythonBinPath: string,
+  snippet: string,
+  packageName: string
+) => Promise<string>;
+
+async function defaultSnippetRunner(
+  pythonBinPath: string,
+  snippet: string,
+  packageName: string
+): Promise<string> {
+  const cwd = dirname(pythonBinPath) || process.cwd();
+  return execChildProcess(pythonBinPath, ["-c", snippet, packageName], cwd);
+}
+
 function reportVersionLookupFailure(message: string, error: unknown): Error {
   const logged = error instanceof Error ? error : new Error(message);
   try {
@@ -84,23 +108,23 @@ function reportVersionLookupFailure(message: string, error: unknown): Error {
   return logged;
 }
 
-export async function getPythonPackageVersion(
+/**
+ * Version of an installed distribution, or `undefined` when it is not installed.
+ * A missing distribution is not logged. Invalid names, a missing virtualenv,
+ * and other probe failures still throw.
+ */
+export async function tryGetPythonPackageVersion(
   packageName: string,
-  pythonBinPath?: string
-): Promise<string> {
+  pythonBinPath?: string,
+  runSnippet: PythonPackageSnippetRunner = defaultSnippetRunner
+): Promise<string | undefined> {
   if (!PACKAGE_NAME_PATTERN.test(packageName)) {
-    throw reportVersionLookupFailure(
-      `Invalid Python package name: ${packageName}`,
-      new Error(`Invalid Python package name: ${packageName}`)
-    );
+    throw new Error(`Invalid Python package name: ${packageName}`);
   }
 
   const resolvedPython = pythonBinPath ?? getVirtualEnvPythonPath();
   if (!resolvedPython) {
-    throw reportVersionLookupFailure(
-      "Python virtual environment path is not configured.",
-      new Error("Python virtual environment path is not configured.")
-    );
+    throw new Error("Python virtual environment path is not configured.");
   }
 
   const key = cacheKey(resolvedPython, packageName);
@@ -109,21 +133,19 @@ export async function getPythonPackageVersion(
     return cached;
   }
 
-  const cwd = dirname(resolvedPython) || process.cwd();
   let lastError: unknown;
   for (let index = 0; index < PYTHON_PACKAGE_VERSION_SNIPPETS.length; index++) {
     const snippet = PYTHON_PACKAGE_VERSION_SNIPPETS[index];
     const isLastSnippet = index === PYTHON_PACKAGE_VERSION_SNIPPETS.length - 1;
     try {
-      const output = await execChildProcess(
-        resolvedPython,
-        ["-c", snippet, packageName],
-        cwd
-      );
+      const output = await runSnippet(resolvedPython, snippet, packageName);
       const version = normalizePythonPackageVersion(output);
       versionCache.set(key, version);
       return version;
     } catch (error) {
+      if (isPackageNotFound(error)) {
+        return undefined;
+      }
       lastError = error;
       if (isLastSnippet || !isMetadataImportFailure(error)) {
         break;
@@ -131,9 +153,32 @@ export async function getPythonPackageVersion(
     }
   }
 
-  throw reportVersionLookupFailure(
-    `Could not read version for Python package ${packageName}.`,
+  throw (
     lastError ??
-      new Error(`Could not read version for Python package ${packageName}.`)
+    new Error(`Could not read version for Python package ${packageName}.`)
   );
+}
+
+export async function getPythonPackageVersion(
+  packageName: string,
+  pythonBinPath?: string
+): Promise<string> {
+  try {
+    const version = await tryGetPythonPackageVersion(
+      packageName,
+      pythonBinPath
+    );
+    if (version === undefined) {
+      throw new Error(
+        `Could not read version for Python package ${packageName}.`
+      );
+    }
+    return version;
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : `Could not read version for Python package ${packageName}.`;
+    throw reportVersionLookupFailure(message, error);
+  }
 }

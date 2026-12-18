@@ -30,7 +30,7 @@ import { KconfigMenuLoader } from "../kconfigMenus/loader";
 import { Menu } from "../Menu";
 import { MenuConfigPanel } from "../panel/panel";
 import { getCurrentIdfConfiguration } from "../../../configuration/env";
-import { delConfigFile, getSDKConfigFilePath } from "../../../configuration/workspace";
+import { delConfigFile, getIdfBuildPath, getSDKConfigFilePath } from "../../../configuration/workspace";
 import {
   parseConfserverJsonChunk,
   ConfserverJsonStreamResult,
@@ -56,7 +56,8 @@ import {
 } from "vscode";
 import { NotificationMode, readParameter } from "../../../configuration/idf";
 import { join } from "path";
-import { buildIdfPyConfigSubcommandArgs } from "../../common/idfPySubCmdBuilder";
+import { buildIdfPyInvocationArgs } from "../../common/idfPyArgs";
+import { readCMakeDefines } from "../../../build/readCmakeDefines";
 import { requireIdfPath, resolvePythonForIdfPy } from "../validation";
 
 const CONFSERVER_COMMAND_ID = "espIdf.menuconfig.confserver";
@@ -257,11 +258,14 @@ export class ConfserverProcess {
     const idfRoot = requireIdfPath(modifiedEnv);
     const idfPyPath = join(idfRoot, "tools", "idf.py");
     const pythonBinPath = await resolvePythonForIdfPy();
-    const reconfigureArgs = buildIdfPyConfigSubcommandArgs(
+    const reconfigureArgs = buildIdfPyInvocationArgs({
       idfPyPath,
-      "reconfigure",
-      currWorkspace
-    );
+      projectDir: currWorkspace.fsPath,
+      buildDir: getIdfBuildPath(currWorkspace),
+      subcommand: "reconfigure",
+      defines: readCMakeDefines(currWorkspace),
+      enableCCache: readParameter("idf.enableCCache", currWorkspace) as boolean,
+    });
 
     await delConfigFile(currWorkspace);
 
@@ -440,11 +444,17 @@ export class ConfserverProcess {
 
     modifiedEnv.PYTHONUNBUFFERED = "0";
     const idfPath = join(idfRoot, "tools", "idf.py");
-    const confServerArgs = buildIdfPyConfigSubcommandArgs(
-      idfPath,
-      "confserver",
-      workspaceFolder
-    );
+    const confServerArgs = buildIdfPyInvocationArgs({
+      idfPyPath: idfPath,
+      projectDir: workspaceFolder.fsPath,
+      buildDir: getIdfBuildPath(workspaceFolder),
+      subcommand: "confserver",
+      defines: readCMakeDefines(workspaceFolder),
+      enableCCache: readParameter(
+        "idf.enableCCache",
+        workspaceFolder
+      ) as boolean,
+    });
 
     this.confServerProcess = spawn(pythonBinPath, confServerArgs, {
       env: modifiedEnv,
@@ -469,11 +479,10 @@ export class ConfserverProcess {
     if (this.sdkconfigResolvedPath) {
       return this.sdkconfigResolvedPath;
     }
-    const fromSettings = readParameter(
-      "idf.sdkconfigFilePath",
-      this.workspaceFolder
-    ) as string;
-    return fromSettings || join(this.workspaceFolder.fsPath, "sdkconfig");
+    const fromDefines = readCMakeDefines(this.workspaceFolder).find(
+      (define) => define.key === "SDKCONFIG"
+    )?.value;
+    return fromDefines || join(this.workspaceFolder.fsPath, "sdkconfig");
   }
 
   private checkIfJsonIsReceived() {

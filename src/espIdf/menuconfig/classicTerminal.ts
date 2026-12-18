@@ -21,6 +21,8 @@ import { openFolderCheck, PreCheck } from "../../common/PreCheck";
 import { ESP } from "../../config";
 import { readParameter } from "../../configuration/idf";
 import { getIdfBuildPath } from "../../configuration/workspace";
+import { readCMakeDefines } from "../../build/readCmakeDefines";
+import { shellDefineToken } from "../common/idfPyArgs";
 import { createEspIdfTerminal } from "../../terminal";
 
 export async function createClassicMenuconfig(extensionPath: string) {
@@ -28,27 +30,21 @@ export async function createClassicMenuconfig(extensionPath: string) {
     const workspaceFolder = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
     // Get build directory and sdkconfig file from settings
     const buildDirPath = getIdfBuildPath(workspaceFolder);
-    const sdkconfigFilePath = readParameter(
-      "idf.sdkconfigFilePath",
+    const defines = readCMakeDefines(workspaceFolder);
+    const enableCCache = readParameter(
+      "idf.enableCCache",
       workspaceFolder
-    ) as string;
-    const sdkconfigDefaults = readParameter(
-      "idf.sdkconfigDefaults",
-      workspaceFolder
-    ) as string[];
+    ) as boolean;
 
-    // Build the idf.py menuconfig command with optional parameters
     let menuconfigCommand = "idf.py";
+    if (enableCCache) {
+      menuconfigCommand += " --ccache";
+    }
     if (buildDirPath) {
       menuconfigCommand += ` -B "${buildDirPath}"`;
     }
-    if (sdkconfigFilePath) {
-      menuconfigCommand += ` -DSDKCONFIG='${sdkconfigFilePath}'`;
-    }
-    if (sdkconfigDefaults && sdkconfigDefaults.length > 0) {
-      menuconfigCommand += ` -DSDKCONFIG_DEFAULTS="${sdkconfigDefaults.join(
-        ";"
-      )}"`;
+    for (const define of defines) {
+      menuconfigCommand += ` ${shellDefineToken(define)}`;
     }
     menuconfigCommand += ` -C '${workspaceFolder.uri.fsPath}' menuconfig`;
 

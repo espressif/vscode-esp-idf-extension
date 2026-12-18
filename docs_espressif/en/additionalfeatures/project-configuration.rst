@@ -42,7 +42,7 @@ When the current ESP-IDF project is under version control, the ``/path/to/esp-pr
 
 With this extension's settings, the default build path (``/path/to/esp-project/build``), sdkconfig file path, and ``sdkconfig.defaults`` can be modified from their default location.
 
-In this extension, you can define the build directory with the ``idf.buildPath`` configuration setting and the list of sdkconfig default files with ``idf.sdkconfigDefaults`` configuration. These values will be used by the extension build command.
+In this extension, you can define the build directory with the ``idf.buildPath`` configuration setting and CMake cache entries such as ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS`` with ``idf.cmakeDefines``. The build command passes those entries to ``idf.py`` as ``-D`` arguments.
 
 For example, to create product 1:
 
@@ -55,21 +55,23 @@ For example, to create product 1:
         {
         // ...
         "idf.buildPath": "${workspaceFolder}/build_prod1",
-        "idf.sdkconfigDefaults": ["sdkconfig.prod_common", "sdkconfig.prod1"]
+        "idf.cmakeDefines": {
+            "SDKCONFIG_DEFAULTS": "sdkconfig.prod_common;sdkconfig.prod1"
+        }
         // ...
         }
 
 3.  Build your project using the ``ESP-IDF: Build your Project`` command.
 
-4.  Your resulting files will be generated in ``<your-project>/build_prod1``, and the sdkconfig used by the SDK Configuration Editor will be ``<your-project>/build_prod1/sdkconfig``.
+4.  Your resulting files will be generated in ``<your-project>/build_prod1``. With no ``SDKCONFIG`` entry, ``idf.py`` uses ``<your-project>/sdkconfig``.
 
     .. note::
 
-        The ESP-IDF CMake Multiple configuration example defines the sdkconfig location in the ``CMakeLists.txt`` file, which will make ``idf.sdkconfigFilePath`` **NOT** work.
+        The ESP-IDF CMake Multiple configuration example defines the sdkconfig location in the ``CMakeLists.txt`` file, which overrides an ``SDKCONFIG`` entry in ``idf.cmakeDefines``.
 
 5.  Change values in step 2 for different products and configurations.
 
-With the ``ESP-IDF: SDK Configuration Editor``, you can specify the build directory with ``Build Directory Path``, the location of the SDKConfig file with ``SDKConfig File Path``, and the default configuration files with ``SDKConfig Defaults`` to generate the SDKConfig file in the specified path.
+``idf.buildPath`` selects the build directory. ``idf.cmakeDefines`` selects the sdkconfig file (``SDKCONFIG``) and the default files (``SDKCONFIG_DEFAULTS``) that ``idf.py`` uses when it creates ``sdkconfig``.
 
 
 Configuring the Extension for Multiple Build Configurations
@@ -90,16 +92,12 @@ To create multiple build configurations:
 
    * - Extension Setting
      - CMakePresets Location
-   * - **idf.cmakeCompilerArgs**
-     - ``vendor["espressif/vscode-esp-idf"].settings`` (type: ``compileArgs``)
-   * - **idf.ninjaArgs**
-     - ``vendor["espressif/vscode-esp-idf"].settings`` (type: ``ninjaArgs``)
+   * - **idf.cmakeDefines**
+     - ``cacheVariables`` (each entry is passed to ``idf.py`` as ``-DKEY=VALUE``, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``)
+   * - **idf.buildJobs**
+     - ``vendor["espressif/vscode-esp-idf"].settings`` (type: ``ninjaArgs``, read as the ``-j`` count). Applied on ESP-IDF 6.1 and later.
    * - **idf.buildPath**
      - ``binaryDir``
-   * - **idf.sdkconfigFilePath**
-     - ``cacheVariables.SDKCONFIG``
-   * - **idf.sdkconfigDefaults**
-     - ``cacheVariables.SDKCONFIG_DEFAULTS`` (semicolon-separated string)
    * - **idf.customExtraVars**
      - ``environment`` (IDF_TARGET is in ``cacheVariables.IDF_TARGET``)
    * - **idf.flashBaudRate**
@@ -161,10 +159,6 @@ The ``CMakePresets.json`` file structure follows the CMake Presets schema with E
             "espressif/vscode-esp-idf": {
               "schemaVersion": 1,
               "settings": [
-                {
-                  "type": "compileArgs",
-                  "value": []
-                },
                 {
                   "type": "ninjaArgs",
                   "value": []
@@ -322,16 +316,12 @@ While each field is self-explanatory, here is the mapping of the CMakePresets st
 
    * - Extension Setting
      - CMakePresets Location
-   * - **idf.cmakeCompilerArgs**
-     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]`` where ``type == "compileArgs"``
-   * - **idf.ninjaArgs**
-     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]`` where ``type == "ninjaArgs"``
+   * - **idf.cmakeDefines**
+     - ``configurePresets[].cacheVariables`` (each entry is passed to ``idf.py`` as ``-DKEY=VALUE``, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``)
+   * - **idf.buildJobs**
+     - ``configurePresets[].vendor["espressif/vscode-esp-idf"].settings[]`` where ``type == "ninjaArgs"`` (read as the ``-j`` count). Applied on ESP-IDF 6.1 and later.
    * - **idf.buildPath**
      - ``configurePresets[].binaryDir``
-   * - **idf.sdkconfigFilePath**
-     - ``configurePresets[].cacheVariables.SDKCONFIG``
-   * - **idf.sdkconfigDefaults**
-     - ``configurePresets[].cacheVariables.SDKCONFIG_DEFAULTS`` (semicolon-separated string)
    * - **idf.customExtraVars**
      - ``configurePresets[].environment`` (IDF_TARGET is in ``cacheVariables.IDF_TARGET``)
    * - **idf.flashBaudRate**
@@ -489,9 +479,10 @@ If you prefer to migrate manually or need to understand the conversion:
    - ``build.buildDirectoryPath`` → ``binaryDir``
    - ``build.sdkconfigFilePath`` → ``cacheVariables.SDKCONFIG``
    - ``build.sdkconfigDefaults`` (array) → ``cacheVariables.SDKCONFIG_DEFAULTS`` (semicolon-separated string)
+   - ``build.compileArgs`` entries of the form ``-DKEY=VALUE`` → ``cacheVariables``, except ``PYTHON_DEPS_CHECKED``, ``ESP_PLATFORM``, and ``CCACHE_ENABLE``
    - ``idfTarget`` → ``cacheVariables.IDF_TARGET``
    - ``env`` → ``environment``
-   - All other settings (compileArgs, ninjaArgs, flashBaudRate, monitorBaudRate, openOCD, tasks) → ``vendor["espressif/vscode-esp-idf"].settings`` array
+   - Other settings (ninjaArgs, flashBaudRate, monitorBaudRate, openOCD, tasks) → ``vendor["espressif/vscode-esp-idf"].settings`` array
 
 2. Create a ``CMakePresets.json`` file following the structure shown in the examples above.
 3. Convert each profile from the legacy format to the new format.

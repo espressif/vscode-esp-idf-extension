@@ -118,12 +118,10 @@ Visual Studio Code 允许你在不同级别配置设置：**全局（用户设�
       - 描述
     * - **idf.buildPath**
       - 扩展命令使用的构建目录（默认：``build``，相对于工作区文件夹）。作用域：Resource。
-    * - **idf.cmakeCompilerArgs**
-      - CMake 配置参数（默认含 ``-G Ninja``、``-DPYTHON_DEPS_CHECKED=1``、``-DESP_PLATFORM=1``）。作用域：Resource。
-    * - **idf.sdkconfigDefaults**
-      - 初始构建配置的 sdkconfig 默认值列表。作用域：Resource。
-    * - **idf.ninjaArgs**
-      - Ninja 构建任务参数。作用域：Resource。
+    * - **idf.cmakeDefines**
+      - CMake 缓存变量名到值的对象，以 ``-DKEY=VALUE`` 传给 ``idf.py``。``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS`` 写在这里。对象为空时由 ``idf.py`` 自行决定。作用域：Resource。
+    * - **idf.buildJobs**
+      - 并行构建作业数。从 ESP-IDF 6.1 起，该数值通过环境变量 ``IDF_PY_BUILD_JOBS`` 传入；``idf.py`` 不接受 ``-j``。``0`` 表示由 ``idf.py`` 自行决定，除非遗留的 ``idf.ninjaArgs`` 包含 ``-j``，构建任务仍会应用该作业数。作用域：Resource。
     * - **idf.customExtraVars**
       - 键值对象，将环境变量加入扩展命令进程（如 ``IDF_CCACHE_ENABLE``）。此处的 ``OPENOCD_SCRIPTS`` 会被忽略：它始终取自 ESP-IDF 设置或 **idf.customOpenOCDPath** 指定的 OpenOCD 可执行文件。不修改 VS Code 外的系统环境。作用域：Resource。
     * - **idf.useIDFKconfigStyle**
@@ -134,8 +132,6 @@ Visual Studio Code 允许你在不同级别配置设置：**全局（用户设�
       - 在构建任务中启用 CCache（需确保 CCache 在 PATH 中）。作用域：Resource。
     * - **idf.extraCleanPaths**
       - **完全清理项目** 时额外删除的路径（默认：``[]``）。例如 ``["managed_components", "dependencies.lock"]``。作用域：Resource。
-    * - **idf.sdkconfigFilePath**
-      - sdkconfig 文件绝对路径。作用域：Resource。
     * - **idf.enableSizeTaskAfterBuildTask**
       - 在 IDF 构建任务后执行 IDF 大小任务（默认：``true``）。作用域：Resource。
     * - **idf.preBuildTask**
@@ -292,6 +288,18 @@ ESP Rainmaker 设置
       - 未覆盖行背景色（浅色主题）（默认：``rgba(255,0,0,0.1)``）。作用域：Resource。
     * - **idf.uncoveredDarkTheme**
       - 未覆盖行背景色（深色主题）（默认：``rgba(255,0,0,0.1)``）。作用域：Resource。
+
+ESP Board Manager 设置
+----------------------
+
+.. list-table::
+    :widths: 25 75
+    :header-rows: 1
+
+    * - 设置 ID
+      - 描述
+    * - **idf.boardManagerCustomBoardPaths**
+      - 列出或选择开发板时通过 ``idf.py bmgr -c`` 传入的额外开发板目录（默认：``[]``）。作用域：Resource。
 
 组件管理器
 ----------

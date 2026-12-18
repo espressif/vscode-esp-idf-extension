@@ -40,6 +40,8 @@ import {
   missingDependency,
 } from "../../common/error/knownError";
 import { setTargetErrorPresentation } from "./setTargetErrorPresentation";
+import { readCMakeDefines } from "../../build/readCmakeDefines";
+import { buildIdfPyInvocationArgs } from "../common/idfPyArgs";
 
 function isSetTargetBenignOutput(message: string): boolean {
   return message.includes("are satisfied");
@@ -56,33 +58,19 @@ export async function setTargetInIDF(
   const modifiedEnv = getCurrentIdfConfiguration();
   const idfPy = join(modifiedEnv["IDF_PATH"], "tools", "idf.py");
   delete modifiedEnv.IDF_TARGET;
-  const enableCCache = readParameter(
-    "idf.enableCCache",
-    workspaceFolder
-  ) as boolean;
-  const setTargetArgs: string[] = [idfPy];
-  if (selectedTarget.isPreview) {
-    setTargetArgs.push("--preview");
-  }
-  setTargetArgs.push("-B", buildDirPath);
-  if (enableCCache) {
-    modifiedEnv.IDF_CCACHE_ENABLE = "1";
-  } else {
-    delete modifiedEnv.IDF_CCACHE_ENABLE;
-  }
-  if (modifiedEnv.SDKCONFIG) {
-    setTargetArgs.push(`-DSDKCONFIG='${modifiedEnv.SDKCONFIG}'`);
-  }
-  const sdkconfigDefaults =
-    (readParameter("idf.sdkconfigDefaults") as string[]) || [];
-
-  if (sdkconfigDefaults && sdkconfigDefaults.length) {
-    setTargetArgs.push(
-      `-DSDKCONFIG_DEFAULTS='${sdkconfigDefaults.join(";")}'`
-    );
-  }
-
-  setTargetArgs.push("set-target", selectedTarget.target);
+  const setTargetArgs = buildIdfPyInvocationArgs({
+    idfPyPath: idfPy,
+    projectDir: workspaceFolder.fsPath,
+    buildDir: buildDirPath,
+    subcommand: "set-target",
+    trailingArgs: [selectedTarget.target],
+    leadingArgs: selectedTarget.isPreview ? ["--preview"] : [],
+    defines: readCMakeDefines(workspaceFolder),
+    enableCCache: readParameter(
+      "idf.enableCCache",
+      workspaceFolder
+    ) as boolean,
+  });
   const pythonBinPath = getVirtualEnvPythonPath();
   if (!pythonBinPath) {
     throw missingDependency(

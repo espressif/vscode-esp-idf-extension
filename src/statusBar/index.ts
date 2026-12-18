@@ -42,6 +42,8 @@ import { getProjectConfigurationElements } from "../project-conf";
 import { Logger } from "../common/logger";
 import { OpenOCDManager } from "../espIdf/openOcd/openOcdManager";
 import { QemuManager } from "../qemu/qemuManager";
+import { readBoardManagerDefaultsValue } from "../espIdf/boardManager/defaults";
+import { projectProvidesBoardManager } from "../espIdf/boardManager/manifest";
 
 export const statusBarItems: { [key: string]: StatusBarItem } = {};
 
@@ -64,6 +66,43 @@ export function updateOpenOcdAdapterStatusBarItem(workspaceFolder: Uri) {
   const serialText = serial ? `S:${serial}` : "S:-";
   const locationText = location ? `L:${location}` : "L:-";
   item.text = `[Adapter] ${serialText} ${locationText}`;
+}
+
+const BOARD_STATUS_COMMAND = "espIdf.boardManager.select";
+const BOARD_STATUS_PRIORITY = 97;
+
+/** Shows the selected board for ESP Board Manager projects, beside the chip item. */
+export function updateBoardStatusBarItem(workspaceFolder: Uri) {
+  const enableStatusBar = readParameter("idf.enableStatusBar") as boolean;
+  if (!enableStatusBar) {
+    return;
+  }
+  const item = statusBarItems["board"];
+  if (!projectProvidesBoardManager(workspaceFolder.fsPath)) {
+    item?.hide();
+    return;
+  }
+  const boardName = readBoardManagerDefaultsValue(
+    workspaceFolder.fsPath,
+    "CONFIG_ESP_BOARD_NAME"
+  );
+  const text = boardName
+    ? `$(circuit-board) ${boardName}`
+    : `$(circuit-board) ${l10n.t("Select Board")}`;
+  const tooltip = l10n.t("Select an ESP Board Manager board");
+  if (!item) {
+    statusBarItems["board"] = createStatusBarItem(
+      text,
+      tooltip,
+      BOARD_STATUS_COMMAND,
+      BOARD_STATUS_PRIORITY,
+      TreeItemCheckboxState.Checked
+    );
+    return;
+  }
+  item.text = text;
+  item.tooltip = tooltip;
+  item.show();
 }
 
 export function updateStatusBarItemVisibility(cmdItem: CommandItem) {
@@ -247,25 +286,26 @@ export async function createCmdsStatusBarItems(
     98,
     commandDictionary[CommandKeys.SetEspressifTarget].checkboxState
   );
+  updateBoardStatusBarItem(workspaceFolder);
   statusBarItems["menuconfig"] = createStatusBarItem(
     `$(${commandDictionary[CommandKeys.SDKConfig].iconId})`,
     commandDictionary[CommandKeys.SDKConfig].tooltip,
     CommandKeys.SDKConfig,
-    97,
+    96,
     commandDictionary[CommandKeys.SDKConfig].checkboxState
   );
   statusBarItems["clean"] = createStatusBarItem(
     `$(${commandDictionary[CommandKeys.FullClean].iconId})`,
     commandDictionary[CommandKeys.FullClean].tooltip,
     CommandKeys.FullClean,
-    96,
+    95,
     commandDictionary[CommandKeys.FullClean].checkboxState
   );
   statusBarItems["build"] = createStatusBarItem(
     `$(${commandDictionary[CommandKeys.Build].iconId})`,
     commandDictionary[CommandKeys.Build].tooltip,
     CommandKeys.Build,
-    95,
+    94,
     commandDictionary[CommandKeys.Build].checkboxState
   );
   if (env.uiKind !== UIKind.Web) {
@@ -273,28 +313,28 @@ export async function createCmdsStatusBarItems(
       `$(${commandDictionary[CommandKeys.Flash].iconId})`,
       commandDictionary[CommandKeys.Flash].tooltip,
       CommandKeys.Flash,
-      94,
+      93,
       commandDictionary[CommandKeys.Flash].checkboxState
     );
     statusBarItems["monitor"] = createStatusBarItem(
       `$(${commandDictionary[CommandKeys.Monitor].iconId})`,
       commandDictionary[CommandKeys.Monitor].tooltip,
       CommandKeys.Monitor,
-      93,
+      92,
       commandDictionary[CommandKeys.Monitor].checkboxState
     );
     statusBarItems["debug"] = createStatusBarItem(
       `$(${commandDictionary[CommandKeys.Debug].iconId})`,
       commandDictionary[CommandKeys.Debug].tooltip,
       CommandKeys.Debug,
-      92,
+      91,
       commandDictionary[CommandKeys.Debug].checkboxState
     );
     statusBarItems["buildFlashMonitor"] = createStatusBarItem(
       `$(${commandDictionary[CommandKeys.BuildFlashMonitor].iconId})`,
       commandDictionary[CommandKeys.BuildFlashMonitor].tooltip,
       CommandKeys.BuildFlashMonitor,
-      91,
+      90,
       commandDictionary[CommandKeys.BuildFlashMonitor].checkboxState
     );
   }
@@ -302,14 +342,14 @@ export async function createCmdsStatusBarItems(
     `$(${commandDictionary[CommandKeys.IDFTerminal].iconId})`,
     commandDictionary[CommandKeys.IDFTerminal].tooltip,
     CommandKeys.IDFTerminal,
-    90,
+    89,
     commandDictionary[CommandKeys.IDFTerminal].checkboxState
   );
   statusBarItems["espIdf.customTask"] = createStatusBarItem(
     `$(${commandDictionary[CommandKeys.CustomTask].iconId})`,
     commandDictionary[CommandKeys.CustomTask].tooltip,
     CommandKeys.CustomTask,
-    89,
+    88,
     commandDictionary[CommandKeys.CustomTask].checkboxState
   );
   statusBarItems["hints"] = createStatusBarItem(

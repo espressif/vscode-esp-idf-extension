@@ -1,0 +1,457 @@
+/*
+ * Project: ESP-IDF VSCode Extension
+ * Copyright 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { join } from "path";
+import {
+  CancellationToken,
+  ConfigurationTarget,
+  ExtensionContext,
+  QuickPickItem,
+  Uri,
+  WorkspaceFolder,
+  commands,
+  l10n,
+  window,
+} from "vscode";
+import { ESP } from "../../config";
+import {
+  ErrorSeverity,
+  showNotificationWithMultipleActions,
+} from "../../common/customNotifications";
+import { missingDependency } from "../../common/error/knownError";
+import { Logger } from "../../common/logger";
+import { OutputChannel } from "../../common/outputChannel";
+import { PreCheck, openFolderCheck } from "../../common/PreCheck";
+import { registerIDFCommand } from "../../common/registerCommand";
+import { withProgressWrapper } from "../../common/withProgressWrapper";
+import { addDependency } from "../../component-manager/utils";
+import {
+  getCurrentIdfConfiguration,
+  getVirtualEnvPythonPath,
+} from "../../configuration/env";
+import { readParameter, writeParameter } from "../../configuration/idf";
+import { getIdfTargetFromSdkconfig } from "../../configuration/workspace";
+import { updateCurrentProfileIdfTarget } from "../../project-conf";
+import { statusBarItems, updateBoardStatusBarItem } from "../../statusBar";
+import { tryGetPythonPackageVersion } from "../../python/packageVersion";
+import { spawn } from "../../utils";
+import { buildBmgrInvocationArgs, customBoardPathArgs } from "./bmgrArgs";
+import {
+  ESP_BOARD_MANAGER_DEPENDENCY,
+  projectProvidesBoardManager,
+} from "./manifest";
+import { readBoardManagerDefaultsValue } from "./defaults";
+import {
+  boardPickDescription,
+  BoardListEntry,
+  parseBoardList,
+} from "./parseBoardList";
+
+const ESP_BMGR_ASSIST_PACKAGE = "esp-bmgr-assist";
+const CUSTOM_BOARD_PATHS_SETTING = "idf.boardManagerCustomBoardPaths";
+const OUTPUT_CHANNEL = "ESP Board Manager";
+const COMMAND_OPTIONS = { outputChannel: OUTPUT_CHANNEL };
+
+export function registerBoardManagerCommands(context: ExtensionContext) {
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.list",
+    () => listBoards(),
+    COMMAND_OPTIONS
+  );
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.select",
+    () => selectBoard(),
+    COMMAND_OPTIONS
+  );
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.selectCustomPaths",
+    () => PreCheck.perform([openFolderCheck], () => selectCustomBoardPaths()),
+    COMMAND_OPTIONS
+  );
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.clean",
+    () => cleanGeneratedCode(),
+    COMMAND_OPTIONS
+  );
+  registerIDFCommand(
+    context,
+    "espIdf.boardManager.configure",
+    () => configureProject(),
+    COMMAND_OPTIONS
+  );
+}
+
+async function listBoards() {
+  await withProgressWrapper(
+    [openFolderCheck],
+    l10n.t("ESP-IDF: List ESP Board Manager boards"),
+    async (_progress, cancelToken) => {
+      const project = selectedProject();
+      if (!(await ensureBoardManagerReady())) {
+        return;
+      }
+      await runBmgr(project, boardManagerArgs(project, ["-l"]), cancelToken);
+      OutputChannel.show();
+      Logger.infoNotify(
+        l10n.t("Listed ESP Board Manager boards in the output channel.")
+      );
+    }
+  );
+}
+
+async function selectBoard() {
+  let listing: string | undefined;
+  await withProgressWrapper(
+    [openFolderCheck],
+    l10n.t("ESP-IDF: Select ESP Board Manager board"),
+    async (_progress, cancelToken) => {
+      const project = selectedProject();
+      if (!(await ensureBoardManagerReady())) {
+        return;
+      }
+      listing = await runBmgr(
+        project,
+        boardManagerArgs(project, ["-l"]),
+        cancelToken
+      );
+      OutputChannel.show();
+    }
+  );
+  if (listing === undefined) {
+    return;
+  }
+
+  const selector = await pickBoard(parseBoardList(listing));
+  if (!selector) {
+    return;
+  }
+
+  await withProgressWrapper(
+    [openFolderCheck],
+    l10n.t("ESP-IDF: Select ESP Board Manager board"),
+    async (_progress, cancelToken) => {
+      const project = selectedProject();
+      await runBmgr(
+        project,
+        boardManagerArgs(project, ["-b", selector]),
+        cancelToken
+      );
+      await syncSelectedBoardTarget(project);
+      await getIdfTargetFromSdkconfig(project, statusBarItems["target"]);
+      updateBoardStatusBarItem(project);
+      Logger.infoNotify(
+        l10n.t(
+          "Generated code for board {board} in components/gen_bmgr_codes. Switching boards clears sdkconfig.",
+          { board: selector }
+        )
+      );
+    }
+  );
+}
+
+async function cleanGeneratedCode() {
+  const cleanLabel = l10n.t("Clean");
+  const confirmed = await window.showWarningMessage(
+    l10n.t(
+      "Clean generated ESP Board Manager code? This deletes generated sources under components/gen_bmgr_codes and removes board_manager.defaults."
+    ),
+    { modal: true },
+    cleanLabel
+  );
+  if (confirmed !== cleanLabel) {
+    return;
+  }
+
+  await withProgressWrapper(
+    [openFolderCheck],
+    l10n.t("ESP-IDF: Clean ESP Board Manager generated code"),
+    async (_progress, cancelToken) => {
+      const project = selectedProject();
+      if (!(await ensureBoardManagerReady())) {
+        return;
+      }
+      await runBmgr(project, ["-x"], cancelToken);
+      updateBoardStatusBarItem(project);
+      Logger.infoNotify(l10n.t("Cleaned ESP Board Manager generated code."));
+    }
+  );
+}
+
+async function configureProject() {
+  await withProgressWrapper(
+    [openFolderCheck],
+    l10n.t("ESP-IDF: Configure current ESP-IDF project for ESP Board Manager"),
+    async (_progress, cancelToken) => {
+      const project = selectedProject();
+      const assistInstalled = await assistPackageInstalled();
+      const componentProvided = projectProvidesBoardManager(project.fsPath);
+      if (assistInstalled && componentProvided) {
+        Logger.infoNotify(
+          l10n.t("ESP Board Manager is already configured for this project.")
+        );
+        return;
+      }
+
+      if (!assistInstalled) {
+        await installAssistPackage(project, cancelToken);
+      }
+      if (!componentProvided) {
+        await addDependency(
+          project,
+          ESP_BOARD_MANAGER_DEPENDENCY,
+          "main",
+          cancelToken
+        );
+      }
+
+      Logger.infoNotify(
+        configureResultMessage(assistInstalled, componentProvided)
+      );
+    }
+  );
+}
+
+function configureResultMessage(
+  assistWasInstalled: boolean,
+  componentWasProvided: boolean
+): string {
+  if (!assistWasInstalled && !componentWasProvided) {
+    return l10n.t(
+      "Installed esp-bmgr-assist and added espressif/esp_board_manager."
+    );
+  }
+  if (!assistWasInstalled) {
+    return l10n.t("Installed esp-bmgr-assist.");
+  }
+  return l10n.t("Added espressif/esp_board_manager to the project.");
+}
+
+async function ensureBoardManagerReady(): Promise<boolean> {
+  if (await assistPackageInstalled()) {
+    return true;
+  }
+
+  await showNotificationWithMultipleActions(
+    l10n.t(
+      "esp-bmgr-assist is not installed in the ESP-IDF Python environment."
+    ),
+    [
+      {
+        label: l10n.t("Configure Project"),
+        execute: () => commands.executeCommand("espIdf.boardManager.configure"),
+      },
+    ],
+    ErrorSeverity.Warning
+  );
+  return false;
+}
+
+async function assistPackageInstalled(): Promise<boolean> {
+  const version = await tryGetPythonPackageVersion(ESP_BMGR_ASSIST_PACKAGE);
+  return version !== undefined;
+}
+
+async function installAssistPackage(
+  project: Uri,
+  cancelToken: CancellationToken
+) {
+  const pythonBinPath = requirePython();
+  await spawn(
+    pythonBinPath,
+    ["-m", "pip", "install", ESP_BMGR_ASSIST_PACKAGE],
+    {
+      cwd: project.fsPath,
+      env: getCurrentIdfConfiguration(),
+      cancelToken,
+    }
+  );
+}
+
+async function runBmgr(
+  project: Uri,
+  bmgrArgs: string[],
+  cancelToken: CancellationToken
+): Promise<string> {
+  const pythonBinPath = requirePython();
+  const env = getCurrentIdfConfiguration();
+  const idfPath = env["IDF_PATH"];
+  if (!idfPath) {
+    throw missingDependency("ESP-IDF");
+  }
+  const args = buildBmgrInvocationArgs(
+    join(idfPath, "tools", "idf.py"),
+    project.fsPath,
+    bmgrArgs
+  );
+  OutputChannel.appendLineAndShow(
+    `Running idf.py bmgr ${bmgrArgs.join(" ")}`,
+    OUTPUT_CHANNEL
+  );
+  const result = await spawn(pythonBinPath, args, {
+    cwd: project.fsPath,
+    env,
+    cancelToken,
+  });
+  return result.toString();
+}
+
+function selectedProject(): Uri {
+  return selectedWorkspaceFolder().uri;
+}
+
+function selectedWorkspaceFolder(): WorkspaceFolder {
+  return ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+}
+
+function boardManagerArgs(project: Uri, bmgrArgs: string[]): string[] {
+  return [...customBoardPathArgs(customBoardPaths(project)), ...bmgrArgs];
+}
+
+function customBoardPaths(project: Uri): string[] {
+  const value = readParameter(CUSTOM_BOARD_PATHS_SETTING, project);
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+interface CustomPathAction extends QuickPickItem {
+  action: "choose" | "clear";
+}
+
+async function selectCustomBoardPaths() {
+  const folder = selectedWorkspaceFolder();
+  const current = customBoardPaths(folder.uri);
+  if (current.length > 0) {
+    const choice = await window.showQuickPick<CustomPathAction>(
+      [
+        { label: l10n.t("Choose Folders"), action: "choose" },
+        { label: l10n.t("Clear"), action: "clear" },
+      ],
+      {
+        placeHolder: l10n.t("Select custom ESP Board Manager board paths"),
+        ignoreFocusOut: true,
+      }
+    );
+    if (!choice) {
+      return;
+    }
+    if (choice.action === "clear") {
+      await writeCustomBoardPaths(folder, []);
+      Logger.infoNotify(
+        l10n.t("Cleared custom ESP Board Manager board paths.")
+      );
+      return;
+    }
+  }
+
+  const picked = await window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: true,
+    defaultUri: folder.uri,
+    openLabel: l10n.t("Select Board Paths"),
+  });
+  if (!picked || picked.length === 0) {
+    return;
+  }
+  const paths = picked.map((item) => item.fsPath);
+  await writeCustomBoardPaths(folder, paths);
+  Logger.infoNotify(
+    l10n.t("Custom ESP Board Manager board paths set to {paths}.", {
+      paths: paths.join("; "),
+    })
+  );
+}
+
+async function writeCustomBoardPaths(folder: WorkspaceFolder, paths: string[]) {
+  await writeParameter(
+    CUSTOM_BOARD_PATHS_SETTING,
+    paths,
+    ConfigurationTarget.WorkspaceFolder,
+    folder
+  );
+}
+
+async function syncSelectedBoardTarget(project: Uri) {
+  const chip = readBoardManagerDefaultsValue(
+    project.fsPath,
+    "CONFIG_IDF_TARGET"
+  );
+  if (!chip) {
+    return;
+  }
+  const folder = selectedWorkspaceFolder();
+  const current = readParameter("idf.customExtraVars", folder);
+  const customExtraVars =
+    current && typeof current === "object" && !Array.isArray(current)
+      ? { ...(current as { [key: string]: string }) }
+      : {};
+  if (customExtraVars["IDF_TARGET"] === chip) {
+    return;
+  }
+  customExtraVars["IDF_TARGET"] = chip;
+  await writeParameter(
+    "idf.customExtraVars",
+    customExtraVars,
+    ConfigurationTarget.WorkspaceFolder,
+    folder
+  );
+  await updateCurrentProfileIdfTarget(chip, project);
+}
+
+function requirePython(): string {
+  const pythonBinPath = getVirtualEnvPythonPath();
+  if (!pythonBinPath) {
+    throw missingDependency("Python");
+  }
+  return pythonBinPath;
+}
+
+interface BoardPickItem extends QuickPickItem {
+  selector: string;
+}
+
+async function pickBoard(
+  boards: BoardListEntry[]
+): Promise<string | undefined> {
+  if (boards.length === 0) {
+    const manual = await window.showInputBox({
+      prompt: l10n.t("Enter an ESP Board Manager board name or index"),
+      ignoreFocusOut: true,
+    });
+    const trimmed = manual?.trim();
+    return trimmed ? trimmed : undefined;
+  }
+
+  const picked = await window.showQuickPick<BoardPickItem>(
+    boards.map((board) => ({
+      label: `[${board.index}] ${board.name}`,
+      description: boardPickDescription(board),
+      selector: board.selector,
+    })),
+    {
+      placeHolder: l10n.t("Select an ESP Board Manager board"),
+      ignoreFocusOut: true,
+    }
+  );
+  return picked?.selector;
+}

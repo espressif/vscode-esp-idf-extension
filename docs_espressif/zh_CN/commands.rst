@@ -21,7 +21,7 @@
    * - 构建、烧录项目并监视设备
      - 此命令可用于构建项目、将二进制程序写入设备，并启动监视终端，效果类似于 ``idf.py build flash monitor``。
    * - 构建项目
-     - 使用 ``CMake`` 和 ``Ninja-build`` 来构建项目，具体说明请参见 `ESP-IDF 构建系统直接使用 CMake <https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32/api-guides/build-system.html#cmake>`_。若想修改构建任务的行为，可以在配置 Cmake 时使用 **idf.cmakeCompilerArgs** 命令，或在配置 Ninja 时使用 **idf.ninjaArgs** 命令。例如，可以使用 **[-j N]** 来设置并行作业数，其中 N 是并行作业的数量。
+     - 使用 ``idf.py build``（或 ``idf.py app``、``idf.py bootloader``、``idf.py partition-table``）构建项目。在后续构建中，组件的 ``idf_ext.py`` 回调会在 CMake 之前运行。全新项目的首次构建不会运行这些回调，因为 ``project_description.json`` 尚不存在，包括在 CMake 之前，因此依赖回调的配置参数在首次配置时可能不同。额外的 CMake 缓存项（包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）来自 **idf.cmakeDefines**。在 ESP-IDF 6.1 及更高版本中，**idf.buildJobs** 是环境变量 ``IDF_PY_BUILD_JOBS``；``idf.py`` 不接受 ``-j``。``0`` 表示由 ``idf.py`` 自行决定，除非遗留的 ``idf.ninjaArgs`` 包含 ``-j``，构建任务仍会应用该作业数。
    * - 清除 eFuse 摘要
      - 从 ESP-IDF 资源管理器的 EFUSEEXPLORER 中清除 eFuse 摘要集。
    * - 清除 ESP-IDF 搜索结果
@@ -30,6 +30,10 @@
      - 清除扩展中保留的现有 ESP-IDF 设置。
    * - 配置 ESP-IDF 扩展
      - 打开一个带有安装向导的窗口，可以安装 ESP-IDF、IDF 工具和 Python 虚拟环境。
+   * - 清理 ESP Board Manager 生成的代码
+     - 删除 ``components/gen_bmgr_codes`` 下生成的源文件，并移除 ``board_manager.defaults``（``idf.py bmgr -x``）。详情请参阅 :ref:`ESP Board Manager <esp board manager>`。
+   * - 为当前 ESP-IDF 工程配置 ESP Board Manager
+     - 在需要时安装 ``esp-bmgr-assist``，并在工程尚未提供 ``espressif/esp_board_manager`` 时将其添加到 ``main``。详情请参阅 :ref:`ESP Board Manager <esp board manager>`。
    * - 配置 SDKConfig 文件以启用代码覆盖率
      - 在项目的 SDKConfig 文件中设置必要的值，启用代码覆盖率分析。
    * - 配置项目以使用 ESP-Clang
@@ -80,6 +84,8 @@
      - 如 :ref:`QEMU 文档 <qemu>` 中所述，此命令将使用项目的 Dockerfile 和当前项目二进制文件执行 ESP32 QEMU。
    * - 启动 QEMU 调试会话
      - 如 :ref:`QEMU 文档 <qemu>` 中所述，此命令将使用项目的 Dockerfile 和二进制文件启动 ESP32 QEMU 的调试会话。
+   * - 列出 ESP Board Manager 开发板
+     - 使用 ``idf.py bmgr -l`` 列出开发板，并包含 **idf.boardManagerCustomBoardPaths** 中的自定义开发板路径。详情请参阅 :ref:`ESP Board Manager <esp board manager>`。
    * - 监控设备
      - 该命令将执行 ``idf.py monitor``，启动计算机与乐鑫设备之间的串行通信。详情请参阅 `IDF 监视器 <https://docs.espressif.com/projects/esp-idf/zh_CN/latest/esp32/api-guides/tools/idf-monitor.html?highlight=monitor>`_。
    * - 监视 QEMU 设备
@@ -112,6 +118,10 @@
      - 从源代码文件中选择文本，并在 ESP-IDF 文档中进行搜索，搜索结果将显示在 VS Code ESP-IDF 资源管理器选项卡中。
    * - 搜索错误提示
      - 输入文本，在 ESP-IDF 提示库中搜索匹配的错误。
+   * - 选择 ESP Board Manager 开发板并生成代码
+     - 选择开发板，并用 ``idf.py bmgr -b`` 在 ``components/gen_bmgr_codes`` 中生成代码。切换开发板会清除 ``sdkconfig``。详情请参阅 :ref:`ESP Board Manager <esp board manager>`。
+   * - 选择 ESP Board Manager 自定义开发板路径
+     - 选择列出或选择开发板时传给 ``idf.py bmgr -c`` 的额外开发板目录。详情请参阅 :ref:`ESP Board Manager <esp board manager>`。
    * - 选择烧录方式
      - 选择用于 **烧录项目** 命令的烧录方法，可选择 DFU、JTAG 或 UART 接口。
    * - 选择要使用的端口

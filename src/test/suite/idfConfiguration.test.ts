@@ -36,6 +36,7 @@ const PROFILE = "test-profile";
 type MinimalPresetOverrides = {
   binaryDir?: string;
   ninjaArgs?: string[];
+  openOcdConfigs?: string[];
   environment?: { [key: string]: string };
   idfTarget?: string;
   tasks?: {
@@ -52,6 +53,12 @@ function minimalConfigurePreset(
   const settings: ESPIDFSettings[] = [];
   if (overrides.ninjaArgs) {
     settings.push({ type: "ninjaArgs", value: overrides.ninjaArgs });
+  }
+  if (overrides.openOcdConfigs) {
+    settings.push({
+      type: "openOCD",
+      value: { configs: overrides.openOcdConfigs },
+    });
   }
   if (overrides.tasks) {
     settings.push({ type: "tasks", value: overrides.tasks });
@@ -175,10 +182,7 @@ suite("configuration/idf.ts", () => {
         parameterToProjectConfigMap("idf.buildPath"),
         "/abs/build"
       );
-      assert.deepStrictEqual(parameterToProjectConfigMap("idf.ninjaArgs"), [
-        "-j",
-        "4",
-      ]);
+      assert.strictEqual(parameterToProjectConfigMap("idf.buildJobs"), 4);
     });
 
     test("maps task names from the active profile", () => {
@@ -312,11 +316,11 @@ suite("configuration/idf.ts", () => {
       seedSelectedProfile(
         minimalConfigurePreset({
           binaryDir: "/b",
-          ninjaArgs: ["-v", "-w"],
+          openOcdConfigs: ["-v", "-w"],
         })
       );
       setIdfConfigurationSource(createFakeIdfSource({}));
-      const arr = resolveVariables("${config:idf.ninjaArgs,-D}", undefined);
+      const arr = resolveVariables("${config:idf.openOcdConfigs,-D}", undefined);
       assert.strictEqual(arr, "-D-v -D-w");
 
       seedSelectedProfile(
