@@ -20,6 +20,12 @@ import { MonitorConfig } from "./types";
 import { ESP } from "../../config";
 import { window, Terminal, env, debug } from "vscode";
 import { Logger } from "../../common/logger";
+import { ErrorSeverity } from "../../common/customNotifications";
+import {
+  idfTaskInProgress,
+  IdfTaskName,
+} from "../../common/error/knownError";
+import { CleanSession } from "../../clean/cleanSession";
 import {
   buildIdfMonitorQuotedInvokeTokens,
   buildIdfMonitorTerminalSendSequence,
@@ -65,6 +71,15 @@ export class IDFMonitor {
   }
 
   static async start() {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean, {
+        severity: ErrorSeverity.Warning,
+        userMessage:
+          "Wait for ESP-IDF {taskName} to finish before starting the monitor.",
+        logMessage: "Attempted to start monitor while {taskName} is in progress.",
+        actions: [],
+      });
+    }
     const modifiedEnv = getCurrentIdfConfiguration();
     if (!IDFMonitor.terminal) {
       IDFMonitor.terminal = window.createTerminal({

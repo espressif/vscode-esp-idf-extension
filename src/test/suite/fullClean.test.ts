@@ -70,6 +70,40 @@ suite("Full clean locked build directory", function () {
     await removePath(dir);
   });
 
+  test("removePath waits for sibling deletes before surfacing a locked child", async function () {
+    if (platform() !== "win32") {
+      this.skip();
+    }
+    const dir = mkdtempSync(join(tmpdir(), "full-clean-siblings-"));
+    const free = join(dir, "free");
+    const held = join(dir, "held");
+    mkdirSync(free);
+    mkdirSync(held);
+    writeFileSync(join(free, "file.txt"), "x");
+    const holder = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        cwd: held,
+        stdio: "ignore",
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      }
+    );
+    try {
+      await assert.rejects(
+        () => removePath(dir),
+        (error: unknown) =>
+          isKnownError(error) && error.code === ErrorCode.BuildDirLocked
+      );
+      assert.strictEqual(existsSync(free), false);
+      assert.strictEqual(existsSync(held), true);
+    } finally {
+      holder.kill();
+      await waitForProcessExit(holder, 5000);
+      await removePath(dir);
+    }
+  });
+
   test("removePath reports a directory held by another process", async function () {
     if (platform() !== "win32") {
       this.skip();

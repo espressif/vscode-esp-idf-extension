@@ -67,11 +67,16 @@ export async function startWithWebSocket(
   }
   IdfMonitorWebSocketServer = new WSServer(wsPort);
   IdfMonitorWebSocketServer.on("started", async () => {
-    IDFMonitor.updateConfiguration(monitorConfigResult.config);
-    await interruptMonitorWithDelay(
-      monitorConfigResult.config.workspaceFolder.uri
-    );
-    await IDFMonitor.start();
+    try {
+      IDFMonitor.updateConfiguration(monitorConfigResult.config);
+      await interruptMonitorWithDelay(
+        monitorConfigResult.config.workspaceFolder.uri
+      );
+      await IDFMonitor.start();
+    } catch (err) {
+      await handleError(LAUNCH_WS_MONITOR_COMMAND, err);
+      IdfMonitorWebSocketServer.close();
+    }
   })
     .on("core-dump-detected", (resp) =>
       handleWsCoreDumpDetected(

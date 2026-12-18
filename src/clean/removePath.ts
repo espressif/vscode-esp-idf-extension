@@ -16,7 +16,8 @@
  * limitations under the License.
  */
 
-import { rm } from "fs/promises";
+import { chmod, lstat, readdir, rmdir, unlink } from "fs/promises";
+import { join } from "path";
 import { buildDirLocked, KnownError } from "../common/error/knownError";
 
 const MAX_ATTEMPTS = 5;
@@ -35,10 +36,75 @@ export function toLockedPathError(
   return undefined;
 }
 
+function isEnoent(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+}
+
+/**
+ * Removes a path and waits for every started child deletion to settle before
+ * returning. Unlike `fs.rm({ recursive: true })`, a locked child does not leave
+ * sibling deletes running after this promise rejects.
+ */
+async function removeEntry(path: string): Promise<void> {
+  let stats;
+  try {
+    stats = await lstat(path);
+  } catch (error) {
+    if (isEnoent(error)) {
+      return;
+    }
+    throw error;
+  }
+
+  if (stats.isDirectory()) {
+    const entries = await readdir(path);
+    const results = await Promise.allSettled(
+      entries.map((name) => removeEntry(join(path, name)))
+    );
+    const rejection = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (rejection) {
+      throw rejection.reason;
+    }
+    try {
+      await rmdir(path);
+    } catch (error) {
+      if (isEnoent(error)) {
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (isEnoent(error)) {
+      return;
+    }
+    const errno = error as NodeJS.ErrnoException;
+    if (process.platform === "win32" && errno.code === "EPERM") {
+      try {
+        await chmod(path, 0o666);
+        await unlink(path);
+        return;
+      } catch (retryError) {
+        if (isEnoent(retryError)) {
+          return;
+        }
+        throw errno;
+      }
+    }
+    throw error;
+  }
+}
+
 export async function removePath(path: string): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await rm(path, { recursive: true, force: true });
+      await removeEntry(path);
       return;
     } catch (error) {
       const locked = toLockedPathError(error, path);
