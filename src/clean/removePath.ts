@@ -57,7 +57,15 @@ async function removeEntry(path: string): Promise<void> {
   }
 
   if (stats.isDirectory()) {
-    const entries = await readdir(path);
+    let entries: string[];
+    try {
+      entries = await readdir(path);
+    } catch (error) {
+      if (isEnoent(error)) {
+        return;
+      }
+      throw error;
+    }
     const results = await Promise.allSettled(
       entries.map((name) => removeEntry(join(path, name)))
     );
