@@ -17,6 +17,7 @@
  */
 
 import { ChildProcess, spawn } from "child_process";
+import treeKill from "tree-kill";
 import { waitForProcessExit } from "../../../common/processExit";
 import { EventEmitter } from "events";
 import { Logger } from "../../../common/logger";
@@ -61,6 +62,18 @@ import { buildIdfPyConfigSubcommandArgs } from "../../common/idfPySubCmdBuilder"
 import { requireIdfPath, resolvePythonForIdfPy } from "../validation";
 
 const CONFSERVER_COMMAND_ID = "espIdf.menuconfig.confserver";
+
+function killConfserverProcess(
+  proc: ChildProcess,
+  signal: "SIGTERM" | "SIGKILL"
+): void {
+  if (proc.pid !== undefined) {
+    treeKill(proc.pid, signal);
+    return;
+  }
+  proc.kill(signal);
+}
+
 const PROTOCOL_ERROR_NOTIFY_MS = 300;
 const PROTOCOL_ERROR_DETAIL_MAX_CHARS = 200;
 
@@ -380,7 +393,7 @@ export class ConfserverProcess {
         proc.stderr?.removeAllListeners();
         proc.removeAllListeners();
         proc.stdin?.destroy();
-        proc.kill("SIGTERM");
+        killConfserverProcess(proc, "SIGTERM");
       }
       ConfserverProcess.instance.confServerProcess = null;
       ConfserverProcess.instance = null;
@@ -398,7 +411,7 @@ export class ConfserverProcess {
     }
     const exited = await waitForProcessExit(proc, timeoutMs);
     if (!exited) {
-      proc.kill("SIGKILL");
+      killConfserverProcess(proc, "SIGKILL");
       await waitForProcessExit(proc, timeoutMs);
     }
   }

@@ -8,6 +8,7 @@ import { resolveKnownErrorUserMessage } from "../../common/error/resolve";
 import { ErrorCode } from "../../common/error/types";
 import { ESP } from "../../config";
 import { loadMonitorLaunchConfig } from "../../espIdf/monitor/launchConfig";
+import { IDFMonitor } from "../../espIdf/monitor/terminal";
 import { FlashSession } from "../../flash/shared/flashSession";
 import { verifyCanFlash } from "../../flash/verify/canFlash";
 
@@ -96,5 +97,17 @@ suite("CleanSession", () => {
         resolveKnownErrorUserMessage(error) ===
           "Wait for ESP-IDF full clean to finish before starting the monitor."
     );
+  });
+
+  test("IDFMonitor.start is refused while a full clean holds the session", async () => {
+    CleanSession.acquire();
+    await assert.rejects(
+      () => IDFMonitor.start(),
+      (error: unknown) =>
+        isFullCleanInProgress(error) &&
+        resolveKnownErrorUserMessage(error) ===
+          "Wait for ESP-IDF full clean to finish before starting the monitor."
+    );
+    assert.strictEqual(IDFMonitor.terminal, undefined);
   });
 });
