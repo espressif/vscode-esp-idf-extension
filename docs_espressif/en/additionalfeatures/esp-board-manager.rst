@@ -1,5 +1,3 @@
-.. _esp board manager:
-
 ESP Board Manager
 =================
 
@@ -9,8 +7,8 @@ The extension runs `ESP Board Manager <https://docs.espressif.com/projects/esp-b
 
 Directories outside the default scan paths can be included with ``idf.py bmgr -c``. See `Board source directories and scan paths <https://docs.espressif.com/projects/esp-board-manager/en/latest/programming-guide/board-path-priority.html>`_.
 
-Requirements
-------------
+Board Manager Requirements
+--------------------------
 
 ``esp-bmgr-assist`` must be installed in the ESP-IDF Python environment used by the extension. **ESP-IDF: List ESP Board Manager Boards**, **ESP-IDF: Select ESP Board Manager Board and Generate Code**, and **ESP-IDF: Clean ESP Board Manager Generated Code** check only that package. If it is missing, the extension shows a warning and offers **Configure Project**, which runs **ESP-IDF: Configure Current ESP-IDF Project for ESP Board Manager**.
 
@@ -71,8 +69,8 @@ Setting
         "/path/to/custom/boards"
     ]
 
-Usage
------
+Board Manager Usage
+-------------------
 
 1. Run **ESP-IDF: Configure Current ESP-IDF Project for ESP Board Manager** when ``esp-bmgr-assist`` is not installed, or when the project does not already provide ``esp_board_manager``.
 2. When the board is outside the default scan paths, run **ESP-IDF: Select ESP Board Manager Custom Board Paths** or set **idf.boardManagerCustomBoardPaths**.

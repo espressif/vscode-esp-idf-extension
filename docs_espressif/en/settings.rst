@@ -289,8 +289,8 @@ Coverage
     * - **idf.uncoveredDarkTheme**
       - Background color for uncovered lines (dark theme) (default: ``rgba(255,0,0,0.1)``). Scope: Resource.
 
-ESP Board Manager
------------------
+ESP Board Manager Settings
+--------------------------
 
 .. list-table::
     :widths: 25 75
