@@ -17,6 +17,8 @@
 
 import {
   ConfigurationTarget,
+  ExtensionContext,
+  Memento,
   WorkspaceConfiguration,
   WorkspaceFolder,
   workspace,
@@ -30,6 +32,14 @@ const LEGACY_DEFINE_KEYS = [
   "idf.sdkconfigDefaults",
   "idf.cmakeCompilerArgs",
 ] as const;
+
+const MIGRATED_BUILD_JOBS_STATE = "idf.migratedNinjaBuildJobs";
+
+type MigratedNinjaBuildJobs = {
+  global?: number;
+  workspace?: number;
+  folders?: { [fsPath: string]: number };
+};
 
 type ScopeProperty = "globalValue" | "workspaceValue" | "workspaceFolderValue";
 
@@ -85,7 +95,10 @@ type LegacySnapshot = {
   sdkconfigDefaults: unknown;
   cmakeCompilerArgs: unknown;
   ninjaArgs: unknown;
-  /** Explicit `idf.buildJobs` before any scope is migrated. */
+  /**
+   * Genuine explicit `idf.buildJobs` before migration.
+   * A count recorded as migrated from ninja `-j` is omitted.
+   */
   buildJobs: unknown;
   /**
    * Explicit `idf.buildJobs` after this scope's migration.
@@ -94,9 +107,77 @@ type LegacySnapshot = {
   resolvedBuildJobs?: number;
 };
 
-function readSnapshot(scope: ScopeConfig): LegacySnapshot {
+function provenanceStore(
+  context: ExtensionContext,
+  scope: ScopeConfig
+): Memento {
+  return scope.property === "globalValue"
+    ? context.globalState
+    : context.workspaceState;
+}
+
+function readMigratedBuildJobs(
+  context: ExtensionContext
+): MigratedNinjaBuildJobs {
+  const global =
+    context.globalState.get<MigratedNinjaBuildJobs>(
+      MIGRATED_BUILD_JOBS_STATE
+    ) ?? {};
+  const workspaceRecord =
+    context.workspaceState.get<MigratedNinjaBuildJobs>(
+      MIGRATED_BUILD_JOBS_STATE
+    ) ?? {};
+  return {
+    global: global.global,
+    workspace: workspaceRecord.workspace,
+    folders: workspaceRecord.folders,
+  };
+}
+
+function recordedMigratedJobs(
+  recorded: MigratedNinjaBuildJobs,
+  scope: ScopeConfig
+): number | undefined {
+  if (scope.property === "globalValue") {
+    return recorded.global;
+  }
+  if (scope.property === "workspaceValue") {
+    return recorded.workspace;
+  }
+  const fsPath = scope.folder?.uri.fsPath;
+  return fsPath ? recorded.folders?.[fsPath] : undefined;
+}
+
+async function recordMigratedBuildJobs(
+  context: ExtensionContext,
+  scope: ScopeConfig,
+  jobs: number
+): Promise<void> {
+  const store = provenanceStore(context, scope);
+  const recorded = {
+    ...(store.get<MigratedNinjaBuildJobs>(MIGRATED_BUILD_JOBS_STATE) ?? {}),
+  };
+  if (scope.property === "globalValue") {
+    recorded.global = jobs;
+  } else if (scope.property === "workspaceValue") {
+    recorded.workspace = jobs;
+  } else if (scope.folder) {
+    recorded.folders = { ...recorded.folders, [scope.folder.uri.fsPath]: jobs };
+  }
+  await store.update(MIGRATED_BUILD_JOBS_STATE, recorded);
+}
+
+function readSnapshot(
+  scope: ScopeConfig,
+  recorded: MigratedNinjaBuildJobs
+): LegacySnapshot {
   const config = getConfigurationForScope(scope);
   const buildJobs = explicitValue(config, "idf.buildJobs", scope.property);
+  const migratedJobs = recordedMigratedJobs(recorded, scope);
+  // A later activation only sees the written count. Matching provenance means
+  // that count came from ninja `-j`, not from a user-configured idf.buildJobs.
+  const countWasMigrated =
+    typeof buildJobs === "number" && migratedJobs === buildJobs;
   return {
     scope,
     sdkconfigFilePath: explicitValue(
@@ -115,7 +196,7 @@ function readSnapshot(scope: ScopeConfig): LegacySnapshot {
       scope.property
     ),
     ninjaArgs: explicitValue(config, "idf.ninjaArgs", scope.property),
-    buildJobs,
+    buildJobs: countWasMigrated ? undefined : buildJobs,
     resolvedBuildJobs: typeof buildJobs === "number" ? buildJobs : undefined,
   };
 }
@@ -194,7 +275,8 @@ function compilerArgsForSnapshot(
 
 async function migrateSnapshot(
   snapshot: LegacySnapshot,
-  snapshots: LegacySnapshot[]
+  snapshots: LegacySnapshot[],
+  context: ExtensionContext
 ): Promise<void> {
   const scope = snapshot.scope;
   const config = getConfigurationForScope(scope);
@@ -254,6 +336,7 @@ async function migrateSnapshot(
       typeof existingJobs === "number" && existingJobs > 0;
     if (!keepsExistingJobs && parsed.jobs) {
       await config.update("idf.buildJobs", parsed.jobs, scope.target);
+      await recordMigratedBuildJobs(context, scope, parsed.jobs);
       snapshot.resolvedBuildJobs = parsed.jobs;
       Logger.info(
         `Migrated idf.ninjaArgs to idf.buildJobs ${parsed.jobs} at ${scope.property}`,
@@ -283,11 +366,16 @@ async function migrateSnapshot(
 }
 
 /** Copies retired build settings into `idf.cmakeDefines` and `idf.buildJobs`. */
-export async function migrateLegacyBuildSettings(): Promise<void> {
-  const snapshots = getScopeConfigs().map(readSnapshot);
+export async function migrateLegacyBuildSettings(
+  context: ExtensionContext
+): Promise<void> {
+  const recorded = readMigratedBuildJobs(context);
+  const snapshots = getScopeConfigs().map((scope) =>
+    readSnapshot(scope, recorded)
+  );
   for (const snapshot of snapshots) {
     try {
-      await migrateSnapshot(snapshot, snapshots);
+      await migrateSnapshot(snapshot, snapshots, context);
     } catch (error) {
       Logger.error(
         `Failed to migrate build settings at ${snapshot.scope.property}`,

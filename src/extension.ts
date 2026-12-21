@@ -103,7 +103,7 @@ export async function activate(context: ExtensionContext) {
   resetIdfConfigurationSource();
   ESP.GlobalConfiguration.store = ExtensionConfigStore.init(context);
   await migrateLegacyWinPortAndBuildPathSettings(context);
-  await migrateLegacyBuildSettings();
+  await migrateLegacyBuildSettings(context);
   ESP.ProjectConfiguration.store = ProjectConfigStore.init(context);
 
   context.environmentVariableCollection.clear();

@@ -33,9 +33,17 @@ type ConfigUpdate = {
   target?: ConfigurationTarget;
 };
 
+function createMockContext(): ExtensionContext {
+  return {
+    globalState: createMockMemento(),
+    workspaceState: createMockMemento(),
+  } as ExtensionContext;
+}
+
 function createMockConfiguration(
   inspectData: Record<string, InspectResult>,
-  updates: ConfigUpdate[]
+  updates: ConfigUpdate[],
+  failUpdate?: (update: ConfigUpdate) => boolean
 ): WorkspaceConfiguration {
   return ({
     inspect: (key: string) => ({ key, ...inspectData[key] }),
@@ -44,7 +52,11 @@ function createMockConfiguration(
       value: unknown,
       target?: ConfigurationTarget
     ) => {
-      updates.push({ key, value, target });
+      const update = { key, value, target };
+      if (failUpdate?.(update)) {
+        throw new Error(`Failed to update ${key}`);
+      }
+      updates.push(update);
       const entry = inspectData[key] ?? (inspectData[key] = {});
       if (target === ConfigurationTarget.Global) {
         if (value === undefined) {
@@ -148,16 +160,22 @@ suite("migrateLegacyBuildSettings", () => {
 
   function runWith(
     inspectData: Record<string, InspectResult>,
-    folders?: { uri: { fsPath: string }; name: string; index: number }[]
+    folders?: { uri: { fsPath: string }; name: string; index: number }[],
+    options?: {
+      context?: ExtensionContext;
+      failUpdate?: (update: ConfigUpdate) => boolean;
+    }
   ): Promise<ConfigUpdate[]> {
     const updates: ConfigUpdate[] = [];
     workspace.getConfiguration = () =>
-      createMockConfiguration(inspectData, updates);
+      createMockConfiguration(inspectData, updates, options?.failUpdate);
     Object.defineProperty(workspace, "workspaceFolders", {
       configurable: true,
       get: () => folders,
     });
-    return migrateLegacyBuildSettings().then(() => updates);
+    return migrateLegacyBuildSettings(
+      options?.context ?? createMockContext()
+    ).then(() => updates);
   }
 
   test("writes cmake defines and removes the old keys", async () => {
@@ -436,6 +454,87 @@ suite("migrateLegacyBuildSettings", () => {
         target: ConfigurationTarget.Workspace,
       },
     ]);
+  });
+
+  test("retries a failed child override after a parent ninja count was migrated", async () => {
+    const inspectData: Record<string, InspectResult> = {
+      "idf.ninjaArgs": {
+        globalValue: ["-j", "8"],
+        workspaceValue: [],
+      },
+    };
+    const context = createMockContext();
+    let failChildJobs = true;
+
+    await runWith(inspectData, undefined, {
+      context,
+      failUpdate: (update) =>
+        failChildJobs &&
+        update.key === "idf.buildJobs" &&
+        update.target === ConfigurationTarget.Workspace,
+    });
+
+    assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 8 });
+    assert.deepStrictEqual(inspectData["idf.ninjaArgs"], {
+      workspaceValue: [],
+    });
+
+    failChildJobs = false;
+    const updates = await runWith(inspectData, undefined, { context });
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 0,
+          target: ConfigurationTarget.Workspace,
+        },
+      ]
+    );
+    assert.strictEqual(
+      (inspectData["idf.buildJobs"] as InspectResult).workspaceValue,
+      0
+    );
+    assert.strictEqual(
+      (inspectData["idf.ninjaArgs"] as InspectResult | undefined)
+        ?.workspaceValue,
+      undefined
+    );
+  });
+
+  test("retries a failed child ninja migration without overriding a genuine parent buildJobs", async () => {
+    const inspectData: Record<string, InspectResult> = {
+      "idf.buildJobs": { globalValue: 4 },
+      "idf.ninjaArgs": { workspaceValue: ["-v"] },
+    };
+    const context = createMockContext();
+    let failChildNinjaClear = true;
+
+    await runWith(inspectData, undefined, {
+      context,
+      failUpdate: (update) =>
+        failChildNinjaClear &&
+        update.key === "idf.ninjaArgs" &&
+        update.target === ConfigurationTarget.Workspace,
+    });
+
+    assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 4 });
+    assert.deepStrictEqual(inspectData["idf.ninjaArgs"], {
+      workspaceValue: ["-v"],
+    });
+
+    failChildNinjaClear = false;
+    const updates = await runWith(inspectData, undefined, { context });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.ninjaArgs",
+        value: undefined,
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+    assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 4 });
   });
 
   test("workspace sdkconfig keeps inherited compiler arguments", async () => {
