@@ -78,6 +78,7 @@ type LegacySnapshot = {
   sdkconfigFilePath: unknown;
   sdkconfigDefaults: unknown;
   cmakeCompilerArgs: unknown;
+  cmakeDefines: unknown;
   ninjaArgs: unknown;
   /**
    * Genuine explicit `idf.buildJobs` before migration.
@@ -179,6 +180,7 @@ function readSnapshot(
       "idf.cmakeCompilerArgs",
       scope.property
     ),
+    cmakeDefines: explicitValue(config, "idf.cmakeDefines", scope.property),
     ninjaArgs: explicitValue(config, "idf.ninjaArgs", scope.property),
     buildJobs: countWasMigrated ? undefined : buildJobs,
     resolvedBuildJobs: typeof buildJobs === "number" ? buildJobs : undefined,
@@ -253,6 +255,71 @@ function settingForSnapshot(
 }
 
 /**
+ * Inherited sdkconfig values follow the same precedence as the define reader:
+ * a nonempty parent `idf.cmakeDefines` map replaces leftover legacy keys.
+ * An empty parent map still falls through to those legacy keys.
+ */
+function sdkconfigSettingForSnapshot(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[],
+  key: "sdkconfigFilePath" | "sdkconfigDefaults"
+): unknown {
+  if (snapshot[key] !== undefined) {
+    return snapshot[key];
+  }
+  for (const parent of parentSnapshots(snapshot, snapshots)) {
+    if (isNonemptyDefinesMap(parent.cmakeDefines)) {
+      return sdkconfigFromCmakeDefines(parent.cmakeDefines, key);
+    }
+    if (parent[key] !== undefined) {
+      return parent[key];
+    }
+  }
+  return undefined;
+}
+
+function isNonemptyDefinesMap(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value as object).length > 0
+  );
+}
+
+function sdkconfigFromCmakeDefines(
+  defines: unknown,
+  key: "sdkconfigFilePath" | "sdkconfigDefaults"
+): unknown {
+  const raw = (defines as { [name: string]: unknown })[
+    key === "sdkconfigFilePath" ? "SDKCONFIG" : "SDKCONFIG_DEFAULTS"
+  ];
+  const value = cmakeDefineString(raw);
+  if (value === undefined) {
+    return undefined;
+  }
+  if (key === "sdkconfigFilePath") {
+    return value;
+  }
+  return value === "" ? [] : value.split(";");
+}
+
+function cmakeDefineString(raw: unknown): string | undefined {
+  if (typeof raw === "string") {
+    return raw;
+  }
+  if (
+    raw &&
+    typeof raw === "object" &&
+    !Array.isArray(raw) &&
+    typeof (raw as { value?: unknown }).value === "string"
+  ) {
+    return (raw as { value: string }).value;
+  }
+  return undefined;
+}
+
+/**
  * Explicit compiler args at this scope replace the inherited array, including
  * an empty array. A scope that only sets sdkconfig still keeps the inherited
  * `-D` entries, because its `idf.cmakeDefines` object replaces the parent one.
@@ -299,12 +366,12 @@ async function migrateSnapshot(
 
   if (hasLegacyDefines) {
     const defines = legacySettingsToCmakeDefines({
-      sdkconfigFilePath: settingForSnapshot(
+      sdkconfigFilePath: sdkconfigSettingForSnapshot(
         snapshot,
         snapshots,
         "sdkconfigFilePath"
       ),
-      sdkconfigDefaults: settingForSnapshot(
+      sdkconfigDefaults: sdkconfigSettingForSnapshot(
         snapshot,
         snapshots,
         "sdkconfigDefaults"
@@ -482,7 +549,16 @@ export async function migrateLegacyBuildSettings(
   const snapshots = getScopeConfigs().map((scope) =>
     readSnapshot(scope, recorded)
   );
-  await snapshotLegacyBuildSettings(context, snapshots);
+  try {
+    await snapshotLegacyBuildSettings(context, snapshots);
+  } catch (error) {
+    Logger.error(
+      "Failed to back up legacy build settings",
+      error as Error,
+      "migrateBuildSettings"
+    );
+    return;
+  }
   for (const snapshot of snapshots) {
     try {
       await migrateSnapshot(snapshot, snapshots, context);

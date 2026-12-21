@@ -181,9 +181,12 @@ async function selectBoard() {
       if (selectedFolderMatches(captured)) {
         await getIdfTargetFromSdkconfig(
           captured.project,
-          statusBarItems["target"]
+          statusBarItems["target"],
+          () => selectedFolderMatches(captured)
         );
-        updateBoardStatusBarItem(captured.project);
+        if (selectedFolderMatches(captured)) {
+          updateBoardStatusBarItem(captured.project);
+        }
       }
       Logger.infoNotify(
         l10n.t(
@@ -534,12 +537,7 @@ async function syncSelectedBoardTarget(context: BoardManagerContext) {
 
 function nearestCmakeDefines(
   folder: WorkspaceFolder
-):
-  | {
-      defines: { [key: string]: unknown };
-      target: ConfigurationTarget;
-    }
-  | undefined {
+): { [key: string]: unknown } | undefined {
   const inspected = getIdfConfigurationSource().inspectScoped?.(
     folder,
     "idf.cmakeDefines"
@@ -547,36 +545,21 @@ function nearestCmakeDefines(
   if (!inspected) {
     return undefined;
   }
-  const candidates: Array<{
-    value: unknown;
-    target: ConfigurationTarget;
-  }> = [
-    {
-      value: inspected.workspaceFolderValue,
-      target: ConfigurationTarget.WorkspaceFolder,
-    },
-    {
-      value: inspected.workspaceValue,
-      target: ConfigurationTarget.Workspace,
-    },
-    {
-      value: inspected.globalValue,
-      target: ConfigurationTarget.Global,
-    },
+  const candidates = [
+    inspected.workspaceFolderValue,
+    inspected.workspaceValue,
+    inspected.globalValue,
   ];
   for (const candidate of candidates) {
-    if (candidate.value === undefined) {
+    if (candidate === undefined) {
       continue;
     }
     if (
-      candidate.value &&
-      typeof candidate.value === "object" &&
-      !Array.isArray(candidate.value)
+      candidate &&
+      typeof candidate === "object" &&
+      !Array.isArray(candidate)
     ) {
-      return {
-        defines: candidate.value as { [key: string]: unknown },
-        target: candidate.target,
-      };
+      return candidate as { [key: string]: unknown };
     }
     return undefined;
   }
@@ -591,17 +574,15 @@ async function syncCmakeDefineTarget(
   if (!nearest) {
     return;
   }
-  const next = cmakeDefinesReplacingTarget(nearest.defines, chip);
+  const next = cmakeDefinesReplacingTarget(nearest, chip);
   if (!next) {
     return;
   }
   await writeParameter(
     "idf.cmakeDefines",
     next,
-    nearest.target,
-    nearest.target === ConfigurationTarget.WorkspaceFolder
-      ? context.folder
-      : undefined
+    ConfigurationTarget.WorkspaceFolder,
+    context.folder
   );
 }
 

@@ -36,6 +36,8 @@ export function jobCountFromNinjaArgs(
       if (value && /^\d+$/.test(value)) {
         if (Number(value) > 0) {
           jobs = Number(value);
+        } else {
+          ignored.push(token, value);
         }
         index++;
         continue;
@@ -47,6 +49,8 @@ export function jobCountFromNinjaArgs(
     if (attached) {
       if (Number(attached[2]) > 0) {
         jobs = Number(attached[2]);
+      } else {
+        ignored.push(token);
       }
       continue;
     }

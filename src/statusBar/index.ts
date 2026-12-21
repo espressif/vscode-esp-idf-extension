@@ -73,8 +73,12 @@ const BOARD_STATUS_PRIORITY = 97;
 
 /** Shows the selected board for ESP Board Manager projects, beside the chip item. */
 export function updateBoardStatusBarItem(workspaceFolder: Uri) {
-  const enableStatusBar = readParameter("idf.enableStatusBar") as boolean;
+  const enableStatusBar = readParameter(
+    "idf.enableStatusBar",
+    workspaceFolder
+  ) as boolean;
   if (!enableStatusBar) {
+    statusBarItems["board"]?.hide();
     return;
   }
   const item = statusBarItems["board"];
@@ -135,7 +139,10 @@ export async function createCmdsStatusBarItems(
   context: ExtensionContext,
   workspaceFolder: Uri
 ) {
-  const enableStatusBar = readParameter("idf.enableStatusBar") as boolean;
+  const enableStatusBar = readParameter(
+    "idf.enableStatusBar",
+    workspaceFolder
+  ) as boolean;
   if (!enableStatusBar) {
     return {};
   }

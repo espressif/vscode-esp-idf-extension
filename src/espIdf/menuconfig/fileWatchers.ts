@@ -16,11 +16,22 @@
  * limitations under the License.
  */
 
-import { ExtensionContext, Uri, workspace } from "vscode";
+import { ExtensionContext, Uri, WorkspaceFolder, workspace } from "vscode";
 import { ConfserverProcess } from "./confserver/confServerProcess";
 import { statusBarItems, updateBoardStatusBarItem } from "../../statusBar";
 import { getIdfTargetFromSdkconfig } from "../../configuration/workspace";
 import { ESP } from "../../config";
+
+function selectedFolderStillMatches(folder: WorkspaceFolder): boolean {
+  try {
+    return (
+      ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder().uri.fsPath ===
+      folder.uri.fsPath
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function addMenuConfigFileWatchers(context: ExtensionContext) {
   const kconfigMenusWatcher = workspace.createFileSystemWatcher(
@@ -58,9 +69,12 @@ export function addMenuConfigFileWatchers(context: ExtensionContext) {
       ConfserverProcess.resetSavedByUI();
       await getIdfTargetFromSdkconfig(
         workspaceFolder.uri,
-        statusBarItems["target"]
+        statusBarItems["target"],
+        () => selectedFolderStillMatches(workspaceFolder)
       );
-      updateBoardStatusBarItem(workspaceFolder.uri);
+      if (selectedFolderStillMatches(workspaceFolder)) {
+        updateBoardStatusBarItem(workspaceFolder.uri);
+      }
     }
   };
   const sdkCreateWatchDisposable = sdkconfigWatcher.onDidCreate(
@@ -76,9 +90,12 @@ export function addMenuConfigFileWatchers(context: ExtensionContext) {
         ConfserverProcess.dispose();
         await getIdfTargetFromSdkconfig(
           workspaceFolder.uri,
-          statusBarItems["target"]
+          statusBarItems["target"],
+          () => selectedFolderStillMatches(workspaceFolder)
         );
-        updateBoardStatusBarItem(workspaceFolder.uri);
+        if (selectedFolderStillMatches(workspaceFolder)) {
+          updateBoardStatusBarItem(workspaceFolder.uri);
+        }
       }
     }
   );

@@ -407,7 +407,8 @@ export async function getProjectMapFilePath(
  */
 export async function getIdfTargetFromSdkconfig(
   workspacePath: Uri,
-  statusItem?: StatusBarItem
+  statusItem?: StatusBarItem,
+  stillCurrent?: () => boolean
 ) {
   let sdkconfigIdfTarget = "";
   try {
@@ -428,6 +429,18 @@ export async function getIdfTargetFromSdkconfig(
       ? (customExtraVars as { [key: string]: string })["IDF_TARGET"]
       : undefined;
 
+  const boardDefaultsTarget = sdkconfigIdfTarget
+    ? ""
+    : readBoardManagerDefaultsValue(workspacePath.fsPath, "CONFIG_IDF_TARGET");
+  const idfTarget = resolveIdfTarget({
+    sdkconfigTarget: sdkconfigIdfTarget,
+    boardDefaultsTarget,
+    settingsTarget: customIdfTarget || "",
+  });
+  if (stillCurrent && !stillCurrent()) {
+    return idfTarget;
+  }
+
   if (
     sdkconfigIdfTarget &&
     customIdfTarget &&
@@ -445,14 +458,6 @@ export async function getIdfTargetFromSdkconfig(
     );
   }
 
-  const boardDefaultsTarget = sdkconfigIdfTarget
-    ? ""
-    : readBoardManagerDefaultsValue(workspacePath.fsPath, "CONFIG_IDF_TARGET");
-  const idfTarget = resolveIdfTarget({
-    sdkconfigTarget: sdkconfigIdfTarget,
-    boardDefaultsTarget,
-    settingsTarget: customIdfTarget || "",
-  });
   if (statusItem) {
     statusItem.text = "$(chip) " + idfTarget;
   }
