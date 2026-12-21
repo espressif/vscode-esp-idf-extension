@@ -25,10 +25,18 @@ import { withProgressWrapper } from "../../common/withProgressWrapper";
 import { registerIDFCommand } from "../../common/registerCommand";
 import { openFolderCheck } from "../../common/PreCheck";
 import { Logger } from "../../common/logger";
-import { missingDependency } from "../../common/error/knownError";
+import {
+  idfTaskInProgress,
+  IdfTaskName,
+  missingDependency,
+} from "../../common/error/knownError";
 import { ESP } from "../../config";
+import { CleanSession } from "../../clean/cleanSession";
 
 export async function addIdfReconfigureTask(workspace: Uri) {
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(IdfTaskName.FullClean);
+  }
   const pythonBinPath = getVirtualEnvPythonPath();
   if (!pythonBinPath) {
     throw missingDependency("Python");

@@ -20,6 +20,12 @@ import { MonitorConfig } from "./types";
 import { ESP } from "../../config";
 import { window, Terminal, env, debug } from "vscode";
 import { Logger } from "../../common/logger";
+import { ErrorSeverity } from "../../common/customNotifications";
+import {
+  idfTaskInProgress,
+  IdfTaskName,
+} from "../../common/error/knownError";
+import { CleanSession } from "../../clean/cleanSession";
 import {
   buildIdfMonitorQuotedInvokeTokens,
   buildIdfMonitorTerminalSendSequence,
@@ -60,11 +66,24 @@ export class IDFMonitor {
   public static config: MonitorConfig;
   public static terminal: Terminal | undefined;
 
+  static throwBlockedByFullClean(): never {
+    throw idfTaskInProgress(IdfTaskName.FullClean, {
+      severity: ErrorSeverity.Warning,
+      userMessage:
+        "Wait for ESP-IDF {taskName} to finish before starting the monitor.",
+      logMessage: "Attempted to start monitor while {taskName} is in progress.",
+      actions: [],
+    });
+  }
+
   static updateConfiguration(config: MonitorConfig) {
     IDFMonitor.config = config;
   }
 
   static async start() {
+    if (CleanSession.isActive) {
+      IDFMonitor.throwBlockedByFullClean();
+    }
     const modifiedEnv = getCurrentIdfConfiguration();
     if (!IDFMonitor.terminal) {
       IDFMonitor.terminal = window.createTerminal({
@@ -85,7 +104,8 @@ export class IDFMonitor {
         }
       });
     }
-    IDFMonitor.terminal.show();
+    const terminal = IDFMonitor.terminal;
+    terminal.show();
     const shellKind = monitorShellKindFromUserShell(getUserShell());
     const baudRateToUse = resolveMonitorBaudRate(
       this.config.baudRate,
@@ -115,17 +135,23 @@ export class IDFMonitor {
       modifiedEnvIdfPath: modifiedEnv.IDF_PATH,
       quotedInvokeJoined,
     });
-    IDFMonitor.terminal.sendText(sequence.texts[0]);
+    terminal.sendText(sequence.texts[0]);
     if (sequence.delayMsAfterFirstLine !== undefined) {
       await new Promise((resolve) =>
         setTimeout(resolve, sequence.delayMsAfterFirstLine)
       );
+      if (CleanSession.isActive) {
+        IDFMonitor.throwBlockedByFullClean();
+      }
+      if (IDFMonitor.terminal !== terminal) {
+        return terminal;
+      }
     }
     for (let i = 1; i < sequence.texts.length; i++) {
-      IDFMonitor.terminal.sendText(sequence.texts[i]);
+      terminal.sendText(sequence.texts[i]);
     }
 
-    return IDFMonitor.terminal;
+    return terminal;
   }
 
   static async dispose() {
@@ -143,6 +169,38 @@ export class IDFMonitor {
         false
       );
     }
+  }
+
+  static async disposeAndWait(
+    timeoutMs: number,
+    forceCloseTimeoutMs: number = timeoutMs
+  ): Promise<boolean> {
+    const terminal = IDFMonitor.terminal;
+    if (!terminal) {
+      return true;
+    }
+    const closed = new Promise<boolean>((resolve) => {
+      let timer: NodeJS.Timeout;
+      const finish = (didClose: boolean) => {
+        clearTimeout(timer);
+        listener.dispose();
+        if (IDFMonitor.terminal === terminal) {
+          IDFMonitor.terminal = undefined;
+        }
+        resolve(didClose);
+      };
+      const listener = window.onDidCloseTerminal((closedTerminal) => {
+        if (closedTerminal === terminal) {
+          finish(true);
+        }
+      });
+      timer = setTimeout(() => {
+        terminal.dispose();
+        timer = setTimeout(() => finish(false), forceCloseTimeoutMs);
+      }, timeoutMs);
+    });
+    await IDFMonitor.dispose();
+    return closed;
   }
 
   private static isDebugSessionActive(): boolean {

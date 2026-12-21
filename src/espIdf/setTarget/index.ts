@@ -41,6 +41,7 @@ import {
   IdfTaskName,
 } from "../../common/error/knownError";
 import { setTargetErrorPresentation } from "./setTargetErrorPresentation";
+import { CleanSession } from "../../clean/cleanSession";
 
 export function registerSetTargetCommand(context: ExtensionContext) {
   registerIDFCommand(
@@ -54,6 +55,12 @@ export function registerSetTargetCommand(context: ExtensionContext) {
         }
 
         if (target) {
+          if (CleanSession.isActive) {
+            throw idfTaskInProgress(
+              IdfTaskName.FullClean,
+              setTargetErrorPresentation.idfTaskInProgress
+            );
+          }
           if (isSettingIDFTarget) {
             throw idfTaskInProgress(
               IdfTaskName.SetTarget,
