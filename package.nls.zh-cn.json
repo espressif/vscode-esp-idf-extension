@@ -86,6 +86,7 @@
   "espIdf.openOCDCommand.title": "OpenOCD 管理器",
   "espIdf.openOcdAdapterStatusBar.title": "OpenOCD 适配器（串口和位置）",
   "espIdf.partition.table.refresh.title": "刷新分区表",
+  "espIdf.createWorkspaceFromProjects.title": "从 ESP-IDF 项目创建工作区",
   "espIdf.pickAWorkspaceFolder.title": "选择工作区文件夹",
   "espIdf.projectConf.title": "选择项目配置",
   "espIdf.qemuDebug.title": "启动 QEMU 调试会话",

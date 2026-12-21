@@ -86,6 +86,7 @@
   "espIdf.openOCDCommand.title": "Менеджер OpenOCD",
   "espIdf.openOcdAdapterStatusBar.title": "Адаптер OpenOCD (последовательный порт и расположение)",
   "espIdf.partition.table.refresh.title": "Обновить таблицу разделов",
+  "espIdf.createWorkspaceFromProjects.title": "Создать рабочую область из проектов ESP-IDF",
   "espIdf.pickAWorkspaceFolder.title": "Выбор папки рабочей области",
   "espIdf.projectConf.title": "Выбор конфигурации проекта",
   "espIdf.qemuDebug.title": "Запустить сесию отладки QEMU",

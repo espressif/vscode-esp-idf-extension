@@ -72,6 +72,7 @@
     "onCommand:espIdf.flashFullImage",
     "onCommand:espIdf.flashDFU",
     "onCommand:espIdf.monitorDevice",
+    "onCommand:espIdf.createWorkspaceFromProjects",
     "onCommand:espIdf.pickAWorkspaceFolder",
     "onCommand:espIdf.buildFlashMonitor",
     "onCommand:espIdf.cleanProject",
@@ -1547,6 +1548,12 @@
         "title": "%espIdf.buildAppFlashAppMonitor.title%",
         "category": "ESP-IDF",
         "when": "!isWeb"
+      },
+      {
+        "command": "espIdf.createWorkspaceFromProjects",
+        "title": "%espIdf.createWorkspaceFromProjects.title%",
+        "category": "ESP-IDF",
+        "enablement": "workspaceFolderCount > 0"
       },
       {
         "command": "espIdf.pickAWorkspaceFolder",

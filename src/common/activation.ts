@@ -28,6 +28,7 @@ import { Logger } from "./logger";
 import { PreCheck } from "./PreCheck";
 import { readParameter, writeParameter } from "../configuration/idf";
 import { getIdfBuildPath } from "../configuration/workspace";
+import { includesIdfProject } from "../configuration/nestedProjects";
 import { join } from "path";
 import { pathExists, readFile } from "fs-extra";
 import { checkIsProjectCmakeLists } from "../newProject/utils";
@@ -48,7 +49,7 @@ export function normalizeActivationMode(
   return "detect";
 }
 
-export async function checkIfActivateExtension(): Promise<boolean> {
+export async function checkIfActivateExtension(): Promise<boolean | "prompt"> {
   // Validate workspace activation eligibility
   // See docs_espressif/en/extension-activation.rst for details
   if (PreCheck.isWorkspaceFolderOpen() && workspace.workspaceFolders) {
@@ -111,11 +112,7 @@ export async function checkIfActivateExtension(): Promise<boolean> {
             }
             try {
               const cmakeContent = await readFile(rootCMakeListsPath, "utf-8");
-              if (
-                cmakeContent.includes(
-                  "include($ENV{IDF_PATH}/tools/cmake/project.cmake)"
-                )
-              ) {
+              if (includesIdfProject(cmakeContent)) {
                 hasCMakeIdfProject = true;
                 Logger.info(
                   "Extension activated via CMakeLists.txt ESP-IDF project detection."
@@ -132,24 +129,7 @@ export async function checkIfActivateExtension(): Promise<boolean> {
           }
 
           if (!hasCMakeIdfProject) {
-            // 4) Prompt only when no standard project was detected.
-            const activateAnyway = await window.showInformationMessage(
-              l10n.t(
-                "No standard ESP-IDF project was found in this workspace. Do you want to activate the ESP-IDF extension anyway?"
-              ),
-              { modal: false },
-              { title: l10n.t("Activate Anyway") }
-            );
-            if (
-              !activateAnyway ||
-              activateAnyway.title !== l10n.t("Activate Anyway")
-            ) {
-              Logger.info("User chose not to activate the ESP-IDF extension.");
-              return false;
-            }
-            Logger.info(
-              "User chose to activate the ESP-IDF extension despite no standard ESP-IDF project was found."
-            );
+            return "prompt";
           }
         }
       }
@@ -162,6 +142,17 @@ export async function checkIfActivateExtension(): Promise<boolean> {
     }
   }
   return true;
+}
+
+export async function promptForActivation(): Promise<boolean> {
+  const activate = l10n.t("Activate Anyway");
+  const choice = await window.showInformationMessage(
+    l10n.t(
+      "No standard ESP-IDF project was found in this workspace. Do you want to activate the ESP-IDF extension anyway?"
+    ),
+    activate
+  );
+  return choice === activate;
 }
 
 export function checkAndNotifyMissingCompileCommands() {

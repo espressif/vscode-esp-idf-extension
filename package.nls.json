@@ -86,6 +86,7 @@
   "espIdf.openOCDCommand.title": "OpenOCD Manager",
   "espIdf.openOcdAdapterStatusBar.title": "OpenOCD Adaptor (serial & location)",
   "espIdf.partition.table.refresh.title": "Refresh Partition Table",
+  "espIdf.createWorkspaceFromProjects.title": "Create Workspace from ESP-IDF Projects",
   "espIdf.pickAWorkspaceFolder.title": "Pick a Workspace Folder",
   "espIdf.projectConf.title": "Select Project Configuration",
   "espIdf.qemuDebug.title": "Launch QEMU Debug Session",

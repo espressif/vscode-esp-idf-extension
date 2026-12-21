@@ -86,6 +86,7 @@
   "espIdf.openOCDCommand.title": "Administrador de OpenOCD",
   "espIdf.openOcdAdapterStatusBar.title": "Adaptador OpenOCD (serie y ubicación)",
   "espIdf.partition.table.refresh.title": "Actualizar Tabla de Particiones",
+  "espIdf.createWorkspaceFromProjects.title": "Crear un espacio de trabajo a partir de proyectos ESP-IDF",
   "espIdf.pickAWorkspaceFolder.title": "Seleccionar una Carpeta de Espacio de Trabajo",
   "espIdf.projectConf.title": "Seleccionar configuración de proyecto",
   "espIdf.qemuDebug.title": "Iniciar sesión de depuración QEMU",
