@@ -15,7 +15,7 @@
 
         如果你不想自动查看输出，可以修改 ``idf.notificationMode`` 设置。请查看 :ref:`ESP-IDF 设置 <settings>`，了解如何修改此配置。
 
-    若想修改构建任务的行为，可以在配置 Cmake 时使用 ``idf.cmakeCompilerArgs`` 参数，或在配置 Ninja 时使用 ``idf.ninjaArgs`` 参数。例如，可以使用 ``idf.ninjaArgs: [-j N]`` 来设置并行作业数，其中 **N** 是并行作业的数量。
+    构建命令运行 ``idf.py build``，由它调用 CMake 配置并用 Ninja 编译。额外的 CMake 缓存项（包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）写在 **idf.cmakeDefines** 中。在 ESP-IDF 6.1 及更高版本中，``idf.buildJobs`` 是环境变量 ``IDF_PY_BUILD_JOBS``；``idf.py`` 不接受 ``-j``。当所选预设的 ``ninjaArgs`` 指定了正的作业数时，该数量会覆盖 ``idf.buildJobs: 0`` 并由构建应用。否则，``0`` 表示由 ``idf.py`` 自行决定。遗留的 ``idf.ninjaArgs`` 若包含 ``-j``，仅在 ESP-IDF 6.1 及更高版本中仍会应用；在更早的版本中，构建会发出警告且不转发作业数。
 
 3.  完成应用程序构建后，终端中将执行二进制文件大小分析任务，并显示分析结果。可以在 ``settings.json`` 中通过 ``idf.enableSizeTaskAfterBuildTask`` 配置项启用或禁用此分析任务。
 

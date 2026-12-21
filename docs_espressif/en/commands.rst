@@ -21,11 +21,15 @@ All commands start with ``ESP-IDF:``.
    * - Build, Flash and Start a Monitor on Your Device
      - Build the project, write binaries program to device and start a monitor terminal with a single command. Similar to ``idf.py build flash monitor``.
    * - Build Your Project
-     - Build your project using ``CMake`` and ``Ninja-build`` as explained in `ESP-IDF Build System Using Cmake Directly <https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html#using-cmake-directly>`_. You can modify the behavior of the build task with **idf.cmakeCompilerArgs** for Cmake configuration step and **idf.ninjaArgs** for Ninja step. For example, using **[-j N]** where N is the number of jobs running in parallel.
+     - Build the project with ``idf.py build`` (or ``idf.py app``, ``idf.py bootloader``, ``idf.py partition-table``). On later builds, component ``idf_ext.py`` callbacks run before CMake. On the first build of a fresh project, those callbacks do not run because ``project_description.json`` is not available yet, including before CMake, so callback-dependent configuration arguments may differ on that first configuration. Extra CMake cache entries, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``, come from **idf.cmakeDefines**. On ESP-IDF 6.1 and later, **idf.buildJobs** is the ``IDF_PY_BUILD_JOBS`` environment variable; ``idf.py`` does not accept ``-j``. When the selected preset's ``ninjaArgs`` specify a positive job count, that count overrides **idf.buildJobs** ``0`` and is applied by the build. Otherwise, ``0`` leaves the choice to ``idf.py``. Leftover ``idf.ninjaArgs`` containing ``-j`` are still applied only on ESP-IDF 6.1 and later; on older releases, the build warns and forwards no job count.
    * - Clear eFuse Summary
      - Clear the eFuse Summary tree from ESP Explorer EFUSEEXPLORER.
    * - Clear ESP-IDF Search Results
      - Clear results from ESP Explorer Documentation Search Results.
+   * - Clean ESP Board Manager Generated Code
+     - Delete generated sources under ``components/gen_bmgr_codes`` and remove ``board_manager.defaults`` (``idf.py bmgr -x``). More information can be found in :ref:`ESP Board Manager <esp board manager>`.
+   * - Configure Current ESP-IDF Project for ESP Board Manager
+     - Install ``esp-bmgr-assist`` when needed and add ``espressif/esp_board_manager`` to ``main`` when the project does not already provide it. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Configure Project SDKConfig for Coverage
      - Set required values in your project SDKConfig to enable code coverage analysis.
    * - Configure project for ESP-Clang
@@ -76,6 +80,8 @@ All commands start with ``ESP-IDF:``.
      - As described in :ref:`QEMU documentation <qemu>`, this command will execute ESP32 QEMU from the project Dockerfile with the current project binaries.
    * - Launch QEMU Debug Session
      - As described in :ref:`QEMU documentation <qemu>`, this command will start a debug session to ESP32 QEMU from the project Dockerfile with the current project binaries.
+   * - List ESP Board Manager Boards
+     - List boards with ``idf.py bmgr -l``, including custom board paths from **idf.boardManagerCustomBoardPaths**. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Monitor Device
      - This command will execute idf.py monitor to start serial communication with Espressif device. Please take a look at the `IDF Monitor Documentation <https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-monitor.html?highlight=monitor>`_.
    * - Monitor QEMU Device
@@ -110,6 +116,10 @@ All commands start with ``ESP-IDF:``.
      - Select some text from your source code file and search in ESP-IDF documentation with results right in the VS Code ESP-IDF Explorer tab.
    * - Search Error Hint
      - Type some text to find a matching error from ESP-IDF hints dictionary.
+   * - Select ESP Board Manager Board and Generate Code
+     - Choose a board and generate code in ``components/gen_bmgr_codes`` with ``idf.py bmgr -b``. Switching boards clears ``sdkconfig``. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
+   * - Select ESP Board Manager Custom Board Paths
+     - Choose extra board directories passed to ``idf.py bmgr -c`` when listing or selecting a board. More information can be found in :ref:`ESP Board Manager <esp board manager>`.
    * - Select Flash Method
      - Select which flash method to use for **Flash Your Project** command. It can be ``DFU``, ``JTAG`` or ``UART``.
    * - Select Port to Use

@@ -21,6 +21,9 @@ import {
 /** Minimal shape used by checkTypeOfConfiguration */
 export type IdfInspectResult = {
   defaultValue?: unknown;
+  globalValue?: unknown;
+  workspaceValue?: unknown;
+  workspaceFolderValue?: unknown;
 };
 
 /**
@@ -35,6 +38,10 @@ export interface IdfConfigurationSource {
     key: string
   ): unknown;
   inspectGlobal(key: string): IdfInspectResult | undefined;
+  inspectScoped?(
+    scope: ConfigurationScope | undefined,
+    key: string
+  ): IdfInspectResult | undefined;
   updateScoped(
     section: string,
     scope: ConfigurationScope | undefined,
@@ -56,6 +63,9 @@ export const vscodeIdfConfigurationSource: IdfConfigurationSource = {
   },
   inspectGlobal(key) {
     return workspace.getConfiguration().inspect(key);
+  },
+  inspectScoped(scope, key) {
+    return workspace.getConfiguration("", scope).inspect(key);
   },
   updateScoped(section, scope, key, value, target) {
     return workspace.getConfiguration(section, scope).update(key, value, target);

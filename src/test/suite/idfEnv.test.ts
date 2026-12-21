@@ -73,6 +73,19 @@ suite("configuration/env.ts", () => {
     assert.strictEqual(getCurrentIdfConfiguration().IDF_TARGET, "esp32s3");
   });
 
+  test("updateCurrentIdfEnvVar deletes empty SDKCONFIG_DEFAULTS", () => {
+    updateCurrentIdfEnvVar("SDKCONFIG_DEFAULTS", "sdkconfig.defaults");
+    assert.strictEqual(
+      getCurrentIdfConfiguration().SDKCONFIG_DEFAULTS,
+      "sdkconfig.defaults"
+    );
+    updateCurrentIdfEnvVar("SDKCONFIG_DEFAULTS", "");
+    assert.strictEqual(
+      getCurrentIdfConfiguration().SDKCONFIG_DEFAULTS,
+      undefined
+    );
+  });
+
   suite("venv python binary", () => {
     const isWindows = process.platform === "win32";
 

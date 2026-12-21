@@ -905,37 +905,44 @@
             "description": "%param.buildPath%",
             "scope": "resource"
           },
-          "idf.cmakeCompilerArgs": {
-            "type": "array",
-            "default": [
-              "-G",
-              "Ninja",
-              "-DPYTHON_DEPS_CHECKED=1",
-              "-DESP_PLATFORM=1"
-            ],
-            "description": "%param.cmakeCompilerArgs%",
+          "idf.cmakeDefines": {
+            "type": "object",
+            "default": {},
+            "description": "%param.cmakeDefines%",
             "scope": "resource",
-            "items": {
-              "type": "string"
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "%param.cmakeDefines.value%"
+                },
+                {
+                  "type": "object",
+                  "description": "%param.cmakeDefines.value%",
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "description": "%param.cmakeDefines.value%"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "%param.cmakeDefines.type%"
+                    }
+                  }
+                }
+              ]
             }
           },
-          "idf.sdkconfigDefaults": {
-            "type": "array",
-            "default": [],
-            "description": "%param.sdkconfigDefaults%",
-            "scope": "resource",
-            "items": {
-              "type": "string"
-            }
-          },
-          "idf.ninjaArgs": {
-            "type": "array",
-            "default": [],
-            "description": "%param.ninjaArgs%",
-            "scope": "resource",
-            "items": {
-              "type": "string"
-            }
+          "idf.buildJobs": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "description": "%param.buildJobs%",
+            "scope": "resource"
           },
           "idf.customExtraVars": {
             "description": "%param.exportVars%",
@@ -973,12 +980,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "idf.sdkconfigFilePath": {
-            "type": "string",
-            "description": "%param.sdkconfigFilePath.title%",
-            "scope": "resource",
-            "default": ""
           },
           "idf.enableSizeTaskAfterBuildTask": {
             "type": "boolean",
@@ -1300,6 +1301,20 @@
         }
       },
       {
+        "title": "%configuration.section.boardManager%",
+        "properties": {
+          "idf.boardManagerCustomBoardPaths": {
+            "type": "array",
+            "default": [],
+            "scope": "resource",
+            "description": "%param.boardManagerCustomBoardPaths%",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
         "title": "%configuration.section.componentManager%",
         "properties": {
           "idf.enableIdfComponentManager": {
@@ -1432,6 +1447,31 @@
       {
         "command": "espIdf.setTarget",
         "title": "%espIdf.setTarget.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.list",
+        "title": "%espIdf.boardManager.list.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.select",
+        "title": "%espIdf.boardManager.select.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.selectCustomPaths",
+        "title": "%espIdf.boardManager.selectCustomPaths.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.clean",
+        "title": "%espIdf.boardManager.clean.title%",
+        "category": "ESP-IDF"
+      },
+      {
+        "command": "espIdf.boardManager.configure",
+        "title": "%espIdf.boardManager.configure.title%",
         "category": "ESP-IDF"
       },
       {

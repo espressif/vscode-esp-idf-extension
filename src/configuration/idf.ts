@@ -71,7 +71,36 @@ export function parameterToProjectConfigMap(
       }) ?? {};
     return { ...settingsVars, ...getPresetCustomExtraVars(currentProjectConf) };
   }
+  if (param === "idf.cmakeDefines") {
+    return mergePresetCmakeDefines(scope, currentProjectConf);
+  }
   return getPresetParameterValue(param, currentProjectConf);
+}
+
+/**
+ * Preset cache entries win on matching keys, including an explicit empty string.
+ * Workspace entries the preset does not set stay available.
+ */
+function mergePresetCmakeDefines(
+  scope: ConfigurationScope | undefined,
+  preset: ConfigurePreset
+): { [key: string]: unknown } | "" {
+  const presetDefines = getPresetParameterValue("idf.cmakeDefines", preset);
+  if (
+    !presetDefines ||
+    typeof presetDefines !== "object" ||
+    Array.isArray(presetDefines)
+  ) {
+    return "";
+  }
+  const settingsDefines = readCmakeDefinesSetting(scope);
+  const settings =
+    settingsDefines &&
+    typeof settingsDefines === "object" &&
+    !Array.isArray(settingsDefines)
+      ? (settingsDefines as { [key: string]: unknown })
+      : {};
+  return { ...settings, ...presetDefines };
 }
 
 export type ParameterValue =
@@ -97,10 +126,33 @@ export function readSettingsParameter(
   param: string,
   scope?: ConfigurationScope
 ): ParameterValue {
-  return resolveParameterValue(
-    getIdfConfigurationSource().getScoped("", scope, param),
-    scope
-  );
+  const raw =
+    param === "idf.cmakeDefines"
+      ? readCmakeDefinesSetting(scope)
+      : getIdfConfigurationSource().getScoped("", scope, param);
+  return resolveParameterValue(raw, scope);
+}
+
+/**
+ * Nearest explicit `idf.cmakeDefines` object. VS Code merges object settings
+ * across scopes, but a workspace or folder map must replace the parent map.
+ */
+export function readCmakeDefinesSetting(scope?: ConfigurationScope): unknown {
+  const source = getIdfConfigurationSource();
+  const inspected = source.inspectScoped?.(scope, "idf.cmakeDefines");
+  if (!inspected) {
+    return source.getScoped("", scope, "idf.cmakeDefines");
+  }
+  if (inspected.workspaceFolderValue !== undefined) {
+    return inspected.workspaceFolderValue;
+  }
+  if (inspected.workspaceValue !== undefined) {
+    return inspected.workspaceValue;
+  }
+  if (inspected.globalValue !== undefined) {
+    return inspected.globalValue;
+  }
+  return inspected.defaultValue ?? {};
 }
 
 function resolveParameterValue(

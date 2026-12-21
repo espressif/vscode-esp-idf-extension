@@ -32,6 +32,7 @@ import {
   resolveIdfBuildPathValue,
 } from "./buildPath";
 import { readParameter, readSettingsParameter } from "./idf";
+import { readCMakeDefines } from "../build/readCmakeDefines";
 import { showInfoNotificationWithAction } from "../common/customNotifications";
 import { isSettingIDFTarget } from "../espIdf/setTarget/main";
 import { pathExists, readFile } from "fs-extra";
@@ -40,6 +41,10 @@ import { IdfTreeDataProvider } from "../espIdf/idfComponent/treeDataProvider";
 import { parse, ParseError } from "jsonc-parser";
 import { updateJsonPreservingComments } from "../jsonc/updateJsonPreservingComments";
 import { updateCurrentIdfEnvVar } from "./env";
+import {
+  readBoardManagerDefaultsValue,
+  resolveIdfTarget,
+} from "../espIdf/boardManager/defaults";
 
 /** Parsed subset of build/project_description.json; fields are optional for partial or evolving schemas. */
 export interface IProjectDescription {
@@ -242,7 +247,7 @@ export async function getProjectDescriptionJson(
  *
  * Lookup order:
  * 1) `configFile` from `project_description.json` (if present and exists),
- * 2) `idf.sdkconfigFilePath` setting for the workspace,
+ * 2) the `SDKCONFIG` entry in `idf.cmakeDefines`,
  * 3) `${workspace}/sdkconfig` fallback.
  * @param {vscode.Uri} workspacePath - Workspace URI to resolve the sdkconfig file path for.
  * @returns {Promise<string>}
@@ -260,14 +265,10 @@ export async function getSDKConfigFilePath(
         return configFilePath;
       }
     }
-    let sdkconfigFilePath = readParameter(
-      "idf.sdkconfigFilePath",
-      workspacePath
-    ) as string;
-    if (!sdkconfigFilePath) {
-      sdkconfigFilePath = join(workspacePath.fsPath, "sdkconfig");
-    }
-    return sdkconfigFilePath;
+    const sdkconfigFilePath = readCMakeDefines(workspacePath).find(
+      (define) => define.key === "SDKCONFIG"
+    )?.value;
+    return resolveSdkconfigSettingPath(workspacePath, sdkconfigFilePath);
   } catch (error) {
     const errMsg =
       error && typeof error === "object" && "message" in error
@@ -282,6 +283,19 @@ export async function getSDKConfigFilePath(
     );
     return join(workspacePath.fsPath, "sdkconfig");
   }
+}
+
+function resolveSdkconfigSettingPath(
+  workspacePath: Uri,
+  sdkconfigFilePath: string | undefined
+): string {
+  if (!sdkconfigFilePath) {
+    return join(workspacePath.fsPath, "sdkconfig");
+  }
+  if (isAbsolute(sdkconfigFilePath) || sdkconfigFilePath.includes("${")) {
+    return sdkconfigFilePath;
+  }
+  return join(workspacePath.fsPath, sdkconfigFilePath);
 }
 
 export async function delConfigFile(workspaceRoot: Uri) {
@@ -383,65 +397,72 @@ export async function getProjectMapFilePath(
 
 /**
  * Returns the IDF target from `sdkconfig` (`CONFIG_IDF_TARGET`) if available.
- * If not available, uses `idf.customExtraVars.IDF_TARGET`; if still missing, returns `"esp32"`.
+ * If not, uses `CONFIG_IDF_TARGET` from `components/gen_bmgr_codes/board_manager.defaults`,
+ * then `idf.customExtraVars.IDF_TARGET`, then `"esp32"`.
  * Updates `statusItem.text` with the resolved IDF target when `statusItem` is provided.
+ * Does not write settings. Callers that select a board update `IDF_TARGET` themselves.
  * @param {Uri} workspacePath - Workspace URI to get the IDF target from its SDK configuration.
  * @param {StatusBarItem} [statusItem] - Optional status bar item to update with the resolved IDF target.
  * @returns {Promise<string>} - The resolved IDF target.
  */
 export async function getIdfTargetFromSdkconfig(
   workspacePath: Uri,
-  statusItem?: StatusBarItem
+  statusItem?: StatusBarItem,
+  stillCurrent?: () => boolean
 ) {
+  let sdkconfigIdfTarget = "";
   try {
     const configIdfTarget = await getConfigValueFromSDKConfig(
       "CONFIG_IDF_TARGET",
       workspacePath
     );
-    let idfTarget = configIdfTarget.replace(/\"/g, "");
-    const customExtraVars = readParameter(
-      "idf.customExtraVars",
-      workspacePath
-    ) as { [key: string]: string };
-    const customIdfTarget = customExtraVars["IDF_TARGET"];
+    sdkconfigIdfTarget = configIdfTarget.replace(/\"/g, "");
+  } catch {
+    sdkconfigIdfTarget = "";
+  }
 
-    if (idfTarget && customIdfTarget && idfTarget !== customIdfTarget) {
-      if (!isSettingIDFTarget) {
-        showInfoNotificationWithAction(
-          l10n.t(
-            'IDF_TARGET mismatch: SDKConfig value is "{0}" but settings value is "{1}".',
-            idfTarget,
-            customIdfTarget
-          ),
-          l10n.t("Set IDF_TARGET"),
-          () => commands.executeCommand("espIdf.setTarget")
-        );
-      }
-    }
+  const customExtraVars = readParameter("idf.customExtraVars", workspacePath);
+  const customIdfTarget =
+    customExtraVars &&
+    typeof customExtraVars === "object" &&
+    !Array.isArray(customExtraVars)
+      ? (customExtraVars as { [key: string]: string })["IDF_TARGET"]
+      : undefined;
 
-    if (!idfTarget) {
-      idfTarget = customIdfTarget;
-    }
-    if (!idfTarget) {
-      idfTarget = "esp32";
-    }
-    if (statusItem) {
-      statusItem.text = "$(chip) " + idfTarget;
-    }
-    updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
-    return idfTarget;
-  } catch (error) {
-    const customExtraVars = readParameter(
-      "idf.customExtraVars",
-      workspacePath
-    ) as { [key: string]: string };
-    let idfTarget = customExtraVars["IDF_TARGET"] || "esp32";
-    if (statusItem) {
-      statusItem.text = `$(chip) ${idfTarget}`;
-    }
-    updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
+  const boardDefaultsTarget = sdkconfigIdfTarget
+    ? ""
+    : readBoardManagerDefaultsValue(workspacePath.fsPath, "CONFIG_IDF_TARGET");
+  const idfTarget = resolveIdfTarget({
+    sdkconfigTarget: sdkconfigIdfTarget,
+    boardDefaultsTarget,
+    settingsTarget: customIdfTarget || "",
+  });
+  if (stillCurrent && !stillCurrent()) {
     return idfTarget;
   }
+
+  if (
+    sdkconfigIdfTarget &&
+    customIdfTarget &&
+    sdkconfigIdfTarget !== customIdfTarget &&
+    !isSettingIDFTarget
+  ) {
+    showInfoNotificationWithAction(
+      l10n.t(
+        'IDF_TARGET mismatch: SDKConfig value is "{0}" but settings value is "{1}".',
+        sdkconfigIdfTarget,
+        customIdfTarget
+      ),
+      l10n.t("Set IDF_TARGET"),
+      () => commands.executeCommand("espIdf.setTarget")
+    );
+  }
+
+  if (statusItem) {
+    statusItem.text = "$(chip) " + idfTarget;
+  }
+  updateCurrentIdfEnvVar("IDF_TARGET", idfTarget);
+  return idfTarget;
 }
 
 /**

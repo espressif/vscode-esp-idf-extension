@@ -16,6 +16,7 @@
     Docker 容器<additionalfeatures/docker-container>
     ESP-IDF 终端<additionalfeatures/esp-terminal>
     ESP-IDF 配置文件<additionalfeatures/esp-idf-profiles>
+    ESP Board Manager<additionalfeatures/esp-board-manager>
     eFuse 资源管理器<additionalfeatures/efuse>
     flash 加密<additionalfeatures/flash-encryption>
     堆跟踪<additionalfeatures/heap-tracing>

@@ -16,6 +16,7 @@
 import { ConfserverProcess } from "./espIdf/menuconfig/confserver/confServerProcess";
 import { readParameter } from "./configuration/idf";
 import { migrateLegacyWinPortAndBuildPathSettings } from "./configuration/migrateWinSettings";
+import { migrateLegacyBuildSettings } from "./configuration/migrateBuildSettings";
 import { resetIdfConfigurationSource } from "./configuration/idfConfigurationSource";
 import { Logger } from "./common/logger";
 import { OutputChannel } from "./common/outputChannel";
@@ -73,6 +74,7 @@ import { installManagerCommand } from "./eim";
 import { registerQEMUCommands } from "./qemu";
 import { registerOpenOCDCommands } from "./espIdf/openOcd";
 import { registerSetTargetCommand } from "./espIdf/setTarget";
+import { registerBoardManagerCommands } from "./espIdf/boardManager";
 import { registerAppTraceCommands } from "./espIdf/tracing";
 import { registerWelcomePanel } from "./welcome";
 import { registerProjectConfigCommands } from "./project-conf";
@@ -102,6 +104,7 @@ export async function activate(context: ExtensionContext) {
   resetIdfConfigurationSource();
   ESP.GlobalConfiguration.store = ExtensionConfigStore.init(context);
   await migrateLegacyWinPortAndBuildPathSettings(context);
+  await migrateLegacyBuildSettings(context);
   ESP.ProjectConfiguration.store = ProjectConfigStore.init(context);
 
   context.environmentVariableCollection.clear();
@@ -159,6 +162,7 @@ export async function activate(context: ExtensionContext) {
   registerBuildFlashMonitorCommands(context);
   registerMenuconfigCommands(context);
   registerSetTargetCommand(context);
+  registerBoardManagerCommands(context);
   installManagerCommand(context);
   registerWelcomePanel(context);
   registerNewProjectWizardCmd(context);

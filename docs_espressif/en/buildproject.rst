@@ -15,7 +15,7 @@ Build Your Project
 
         There is an ``idf.notificationMode`` configuration setting if you prefer not to see the output automatically. Please refer to :ref:`ESP-IDF Settings <settings>` to learn how to modify this configuration.
 
-    You can adjust the behavior of the build task with ``idf.cmakeCompilerArgs`` for the Cmake configure step and ``idf.ninjaArgs`` for the Ninja step. For example, use ``idf.ninjaArgs: [-j N]`` where **N** is the number of jobs to run in parallel.
+    The build command runs ``idf.py build``, which configures with CMake and compiles with Ninja. Extra CMake cache entries, including ``SDKCONFIG`` and ``SDKCONFIG_DEFAULTS``, are **idf.cmakeDefines**. On ESP-IDF 6.1 and later, ``idf.buildJobs`` is the ``IDF_PY_BUILD_JOBS`` environment variable; ``idf.py`` does not accept ``-j``. When the selected preset's ``ninjaArgs`` specify a positive job count, that count overrides ``idf.buildJobs: 0`` and is applied by the build. Otherwise, ``0`` leaves the choice to ``idf.py``. Leftover ``idf.ninjaArgs`` containing ``-j`` are still applied only on ESP-IDF 6.1 and later; on older releases, the build warns and forwards no job count.
 
 3.  After building the application, the size analysis task will run in a terminal, showing the binary size analysis results. You can enable or disable this task with ``idf.enableSizeTaskAfterBuildTask`` in the ``settings.json``.
 

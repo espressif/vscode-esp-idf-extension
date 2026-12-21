@@ -4,11 +4,16 @@
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
-
-import type { Uri } from "vscode";
-import { readParameter } from "../configuration/idf";
-import { appendSdkconfigDefineArgs } from "./sdkconfigArgHelpers";
 
 export function replaceBuildDirArg(args: string[], buildDirPath: string): void {
   let buildPathArgsIndex = args.indexOf("-B");
@@ -16,42 +21,4 @@ export function replaceBuildDirArg(args: string[], buildDirPath: string): void {
     args.splice(buildPathArgsIndex, 2);
   }
   args.push("-B", buildDirPath);
-}
-
-export function applySdkconfigDefaultsAndCcacheArgs(
-  args: string[],
-  enableCCache: boolean,
-  sdkconfigFile?: string,
-  sdkconfigDefaults?: string[]
-): void {
-  appendSdkconfigDefineArgs(args, sdkconfigFile, sdkconfigDefaults);
-
-  if (enableCCache) {
-    const indexOfCCache = args.indexOf("-DCCACHE_ENABLE=1");
-    if (indexOfCCache === -1) {
-      args.push("-DCCACHE_ENABLE=1");
-    }
-  }
-}
-
-export function appendSdkconfigDefaultsAndCcache(
-  args: string[],
-  workspaceUri: Uri
-) {
-  const sdkconfigFile = readParameter(
-    "idf.sdkconfigFilePath",
-    workspaceUri
-  ) as string;
-  const sdkconfigDefaults =
-    (readParameter("idf.sdkconfigDefaults", workspaceUri) as string[]) || [];
-  const enableCCache = readParameter(
-    "idf.enableCCache",
-    workspaceUri
-  ) as boolean;
-  applySdkconfigDefaultsAndCcacheArgs(
-    args,
-    enableCCache,
-    sdkconfigFile,
-    sdkconfigDefaults
-  );
 }
