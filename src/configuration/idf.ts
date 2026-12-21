@@ -93,11 +93,7 @@ function mergePresetCmakeDefines(
   ) {
     return "";
   }
-  const settingsDefines = getIdfConfigurationSource().getScoped(
-    "",
-    scope,
-    "idf.cmakeDefines"
-  );
+  const settingsDefines = readCmakeDefinesSetting(scope);
   const settings =
     settingsDefines &&
     typeof settingsDefines === "object" &&
@@ -130,10 +126,33 @@ export function readSettingsParameter(
   param: string,
   scope?: ConfigurationScope
 ): ParameterValue {
-  return resolveParameterValue(
-    getIdfConfigurationSource().getScoped("", scope, param),
-    scope
-  );
+  const raw =
+    param === "idf.cmakeDefines"
+      ? readCmakeDefinesSetting(scope)
+      : getIdfConfigurationSource().getScoped("", scope, param);
+  return resolveParameterValue(raw, scope);
+}
+
+/**
+ * Nearest explicit `idf.cmakeDefines` object. VS Code merges object settings
+ * across scopes, but a workspace or folder map must replace the parent map.
+ */
+export function readCmakeDefinesSetting(scope?: ConfigurationScope): unknown {
+  const source = getIdfConfigurationSource();
+  const inspected = source.inspectScoped?.(scope, "idf.cmakeDefines");
+  if (!inspected) {
+    return source.getScoped("", scope, "idf.cmakeDefines");
+  }
+  if (inspected.workspaceFolderValue !== undefined) {
+    return inspected.workspaceFolderValue;
+  }
+  if (inspected.workspaceValue !== undefined) {
+    return inspected.workspaceValue;
+  }
+  if (inspected.globalValue !== undefined) {
+    return inspected.globalValue;
+  }
+  return inspected.defaultValue ?? {};
 }
 
 function resolveParameterValue(

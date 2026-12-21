@@ -44,6 +44,7 @@ import {
   getVirtualEnvPythonPath,
 } from "../../configuration/env";
 import { readParameter, writeParameter } from "../../configuration/idf";
+import { getIdfConfigurationSource } from "../../configuration/idfConfigurationSource";
 import { getIdfTargetFromSdkconfig } from "../../configuration/workspace";
 import { updateCurrentProfileIdfTarget } from "../../project-conf";
 import { statusBarItems, updateBoardStatusBarItem } from "../../statusBar";
@@ -104,11 +105,15 @@ async function listBoards() {
     [openFolderCheck],
     l10n.t("ESP-IDF: List ESP Board Manager boards"),
     async (_progress, cancelToken) => {
-      const project = selectedProject();
+      const context = captureBoardManagerContext();
       if (!(await ensureBoardManagerReady())) {
         return;
       }
-      await runBmgr(project, boardManagerArgs(project, ["-l"]), cancelToken);
+      await runBmgr(
+        context.project,
+        boardManagerArgs(context.customPaths, ["-l"]),
+        cancelToken
+      );
       OutputChannel.show();
       Logger.infoNotify(
         l10n.t("Listed ESP Board Manager boards in the output channel.")
@@ -119,23 +124,24 @@ async function listBoards() {
 
 async function selectBoard() {
   let listing: string | undefined;
+  let context: BoardManagerContext | undefined;
   await withProgressWrapper(
     [openFolderCheck],
     l10n.t("ESP-IDF: Select ESP Board Manager board"),
     async (_progress, cancelToken) => {
-      const project = selectedProject();
+      context = captureBoardManagerContext();
       if (!(await ensureBoardManagerReady())) {
         return;
       }
       listing = await runBmgr(
-        project,
-        boardManagerArgs(project, ["-l"]),
+        context.project,
+        boardManagerArgs(context.customPaths, ["-l"]),
         cancelToken
       );
       OutputChannel.show();
     }
   );
-  if (listing === undefined) {
+  if (listing === undefined || !context) {
     return;
   }
 
@@ -143,20 +149,41 @@ async function selectBoard() {
   if (!selector) {
     return;
   }
+  if (boardManagerContextChanged(context)) {
+    Logger.warnNotify(
+      l10n.t(
+        "ESP Board Manager selection was canceled because the project or board paths changed."
+      )
+    );
+    return;
+  }
 
+  const captured = context;
   await withProgressWrapper(
     [openFolderCheck],
     l10n.t("ESP-IDF: Select ESP Board Manager board"),
     async (_progress, cancelToken) => {
-      const project = selectedProject();
+      if (boardManagerContextChanged(captured)) {
+        Logger.warnNotify(
+          l10n.t(
+            "ESP Board Manager selection was canceled because the project or board paths changed."
+          )
+        );
+        return;
+      }
       await runBmgr(
-        project,
-        boardManagerArgs(project, ["-b", selector]),
+        captured.project,
+        boardManagerArgs(captured.customPaths, ["-b", selector]),
         cancelToken
       );
-      await syncSelectedBoardTarget(project);
-      await getIdfTargetFromSdkconfig(project, statusBarItems["target"]);
-      updateBoardStatusBarItem(project);
+      await syncSelectedBoardTarget(captured);
+      if (selectedFolderMatches(captured)) {
+        await getIdfTargetFromSdkconfig(
+          captured.project,
+          statusBarItems["target"]
+        );
+        updateBoardStatusBarItem(captured.project);
+      }
       Logger.infoNotify(
         l10n.t(
           "Generated code for board {board} in components/gen_bmgr_codes. Switching boards clears sdkconfig.",
@@ -168,10 +195,12 @@ async function selectBoard() {
 }
 
 async function cleanGeneratedCode() {
+  const context = captureBoardManagerContext();
   const cleanLabel = l10n.t("Clean");
   const confirmed = await window.showWarningMessage(
     l10n.t(
-      "Clean generated ESP Board Manager code? This deletes generated sources under components/gen_bmgr_codes and removes board_manager.defaults."
+      "Clean generated ESP Board Manager code in {folder}? This deletes generated sources under components/gen_bmgr_codes and removes board_manager.defaults.",
+      { folder: context.folder.name }
     ),
     { modal: true },
     cleanLabel
@@ -179,17 +208,24 @@ async function cleanGeneratedCode() {
   if (confirmed !== cleanLabel) {
     return;
   }
+  if (boardManagerContextChanged(context)) {
+    Logger.warnNotify(
+      l10n.t(
+        "ESP Board Manager clean was canceled because the project or board paths changed."
+      )
+    );
+    return;
+  }
 
   await withProgressWrapper(
     [openFolderCheck],
     l10n.t("ESP-IDF: Clean ESP Board Manager generated code"),
     async (_progress, cancelToken) => {
-      const project = selectedProject();
       if (!(await ensureBoardManagerReady())) {
         return;
       }
-      await runBmgr(project, ["-x"], cancelToken);
-      updateBoardStatusBarItem(project);
+      await runBmgr(context.project, ["-x"], cancelToken);
+      updateBoardStatusBarItem(context.project);
       Logger.infoNotify(l10n.t("Cleaned ESP Board Manager generated code."));
     }
   );
@@ -313,6 +349,13 @@ async function runBmgr(
   return result.toString();
 }
 
+interface BoardManagerContext {
+  folder: WorkspaceFolder;
+  project: Uri;
+  customPaths: string[];
+  selectedPreset: string | undefined;
+}
+
 function selectedProject(): Uri {
   return selectedWorkspaceFolder().uri;
 }
@@ -321,8 +364,51 @@ function selectedWorkspaceFolder(): WorkspaceFolder {
   return ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
 }
 
-function boardManagerArgs(project: Uri, bmgrArgs: string[]): string[] {
-  return [...customBoardPathArgs(customBoardPaths(project)), ...bmgrArgs];
+function captureBoardManagerContext(): BoardManagerContext {
+  const folder = selectedWorkspaceFolder();
+  return {
+    folder,
+    project: folder.uri,
+    customPaths: customBoardPaths(folder.uri),
+    selectedPreset: ESP.ProjectConfiguration.store?.get<string>(
+      ESP.ProjectConfiguration.SELECTED_CONFIG
+    ),
+  };
+}
+
+function selectedFolderMatches(context: BoardManagerContext): boolean {
+  try {
+    return selectedWorkspaceFolder().uri.fsPath === context.folder.uri.fsPath;
+  } catch {
+    return false;
+  }
+}
+
+function boardManagerContextChanged(context: BoardManagerContext): boolean {
+  let folder: WorkspaceFolder;
+  try {
+    folder = selectedWorkspaceFolder();
+  } catch {
+    return true;
+  }
+  if (folder.uri.fsPath !== context.folder.uri.fsPath) {
+    return true;
+  }
+  const paths = customBoardPaths(folder.uri);
+  if (
+    paths.length !== context.customPaths.length ||
+    paths.some((path, index) => path !== context.customPaths[index])
+  ) {
+    return true;
+  }
+  const preset = ESP.ProjectConfiguration.store?.get<string>(
+    ESP.ProjectConfiguration.SELECTED_CONFIG
+  );
+  return preset !== context.selectedPreset;
+}
+
+function boardManagerArgs(customPaths: string[], bmgrArgs: string[]): string[] {
+  return [...customBoardPathArgs(customPaths), ...bmgrArgs];
 }
 
 function customBoardPaths(project: Uri): string[] {
@@ -382,6 +468,20 @@ async function selectCustomBoardPaths() {
   );
 }
 
+function folderCustomExtraVars(folder: WorkspaceFolder): {
+  [key: string]: string;
+} {
+  const inspected = getIdfConfigurationSource().inspectScoped?.(
+    folder,
+    "idf.customExtraVars"
+  );
+  const value = inspected?.workspaceFolderValue;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return { ...(value as { [key: string]: string }) };
+  }
+  return {};
+}
+
 async function writeCustomBoardPaths(folder: WorkspaceFolder, paths: string[]) {
   await writeParameter(
     CUSTOM_BOARD_PATHS_SETTING,
@@ -391,31 +491,39 @@ async function writeCustomBoardPaths(folder: WorkspaceFolder, paths: string[]) {
   );
 }
 
-async function syncSelectedBoardTarget(project: Uri) {
+async function syncSelectedBoardTarget(context: BoardManagerContext) {
   const chip = readBoardManagerDefaultsValue(
-    project.fsPath,
+    context.project.fsPath,
     "CONFIG_IDF_TARGET"
   );
   if (!chip) {
     return;
   }
-  const folder = selectedWorkspaceFolder();
-  const current = readParameter("idf.customExtraVars", folder);
-  const customExtraVars =
-    current && typeof current === "object" && !Array.isArray(current)
-      ? { ...(current as { [key: string]: string }) }
-      : {};
-  if (customExtraVars["IDF_TARGET"] === chip) {
+  const customExtraVars = folderCustomExtraVars(context.folder);
+  if (customExtraVars["IDF_TARGET"] !== chip) {
+    customExtraVars["IDF_TARGET"] = chip;
+    await writeParameter(
+      "idf.customExtraVars",
+      customExtraVars,
+      ConfigurationTarget.WorkspaceFolder,
+      context.folder
+    );
+  }
+  if (!context.selectedPreset) {
     return;
   }
-  customExtraVars["IDF_TARGET"] = chip;
-  await writeParameter(
-    "idf.customExtraVars",
-    customExtraVars,
-    ConfigurationTarget.WorkspaceFolder,
-    folder
+  const committed = await updateCurrentProfileIdfTarget(
+    chip,
+    context.project,
+    context.selectedPreset
   );
-  await updateCurrentProfileIdfTarget(chip, project);
+  if (!committed) {
+    throw new Error(
+      l10n.t(
+        "Generated board code, but the selected preset IDF_TARGET was not updated."
+      )
+    );
+  }
 }
 
 function requirePython(): string {

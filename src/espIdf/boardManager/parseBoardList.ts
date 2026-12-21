@@ -150,16 +150,49 @@ function groupSource(
   if (!label || isSectionTitle(label)) {
     return undefined;
   }
-  const located = label.match(/^(.*)\s+\(([^)]+)\)\s*$/);
+  const located = splitLocatedHeader(label);
   if (!located) {
     return { source: label };
   }
-  const source = located[1].trim();
-  const location = located[2].trim();
+  const source = located.source;
+  const location = located.location;
   if (!source || !location || isSectionTitle(source)) {
     return undefined;
   }
   return { source, location };
+}
+
+function splitLocatedHeader(
+  label: string
+): { source: string; location: string } | undefined {
+  if (!label.endsWith(")")) {
+    return undefined;
+  }
+  let depth = 0;
+  for (let index = label.length - 1; index >= 0; index--) {
+    const character = label[index];
+    if (character === ")") {
+      depth++;
+      continue;
+    }
+    if (character !== "(") {
+      continue;
+    }
+    depth--;
+    if (depth !== 0) {
+      continue;
+    }
+    if (index === 0 || label[index - 1] !== " ") {
+      return undefined;
+    }
+    const source = label.slice(0, index).trim();
+    const location = label.slice(index + 1, -1).trim();
+    if (!source || !location) {
+      return undefined;
+    }
+    return { source, location };
+  }
+  return undefined;
 }
 
 function linePayload(line: string): string {

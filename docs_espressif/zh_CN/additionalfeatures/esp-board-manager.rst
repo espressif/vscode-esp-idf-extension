@@ -36,12 +36,12 @@ Board Manager 要求
 列出开发板
 ~~~~~~~~~~
 
-**ESP-IDF：列出 ESP Board Manager 开发板** 会运行 ``idf.py bmgr -l``，并在 **ESP Board Manager** 输出通道中打印列表。当 **idf.boardManagerCustomBoardPaths** 不为空时，这些目录会作为 ``idf.py bmgr -c path1;path2`` 传入。
+**ESP-IDF：列出 ESP Board Manager 开发板** 会运行 ``idf.py bmgr -l``，并在 **ESP-IDF** 输出通道中打印列表，消息标签为 **ESP Board Manager**。当 **idf.boardManagerCustomBoardPaths** 不为空时，这些目录会作为 ``idf.py bmgr -c path1;path2`` 传入。
 
 选择开发板并生成代码
 ~~~~~~~~~~~~~~~~~~~~
 
-**ESP-IDF：选择 ESP Board Manager 开发板并生成代码** 会先列出开发板，再请你选择一块。每一项显示为 ``[index] name``，并带有来源。同名开发板出现在多个来源中时，传给 ``idf.py bmgr -b`` 的值是 ``source/name``。若列表中没有开发板，可以手动输入开发板名称或索引。
+**ESP-IDF：选择 ESP Board Manager 开发板并生成代码** 会先列出开发板，再请你选择一块。每一项显示为 ``[index] name``，并带有来源。同名开发板出现在多个来源中时，传给 ``idf.py bmgr -b`` 的值是 ``source/name``。当自定义根目录的末级名称相同时，选择会传入开发板目录路径，而不是 ``source/name``。若来源仍然无法区分，则可以传入开发板索引。若列表中没有开发板，可以手动输入开发板名称或索引。
 
 随后该命令会使用与列表相同的 ``-c`` 路径运行 ``idf.py bmgr -b``。生成的源文件写入 ``components/gen_bmgr_codes``。切换开发板会清除 ``sdkconfig``。
 
@@ -74,6 +74,6 @@ Board Manager 使用方法
 
 1. 当未安装 ``esp-bmgr-assist``，或工程尚未提供 ``esp_board_manager`` 时，运行 **ESP-IDF：为当前 ESP-IDF 工程配置 ESP Board Manager**。
 2. 当开发板位于默认扫描路径之外时，运行 **ESP-IDF：选择 ESP Board Manager 自定义开发板路径**，或设置 **idf.boardManagerCustomBoardPaths**。
-3. 运行 **ESP-IDF：列出 ESP Board Manager 开发板**，并在 **ESP Board Manager** 输出通道中确认该开发板出现。
+3. 运行 **ESP-IDF：列出 ESP Board Manager 开发板**，并在 **ESP-IDF** 输出通道的 **ESP Board Manager** 标签下确认该开发板出现。
 4. 运行 **ESP-IDF：选择 ESP Board Manager 开发板并生成代码**，然后选择开发板。
 5. 按通常方式构建工程。

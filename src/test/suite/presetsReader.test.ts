@@ -632,4 +632,54 @@ suite("typed configure preset cache variables", () => {
       join(workspace.fsPath, "sdkconfig.prod")
     );
   });
+
+  test("resolves typed FILEPATH values and leaves search-mode keys unchanged", () => {
+    const workspace = Uri.file(join(tmpdir(), "typed-cache"));
+    const processed = processConfigurePresetVariables(
+      {
+        name: "typed",
+        cacheVariables: {
+          FEATURE: { type: "FILEPATH", value: "sdkconfig.prod" },
+          CMAKE_FIND_ROOT_PATH_MODE_PACKAGE: "ONLY",
+        },
+      },
+      workspace,
+      true
+    );
+
+    assert.deepStrictEqual(processed.cacheVariables.FEATURE, {
+      type: "FILEPATH",
+      value: join(workspace.fsPath, "sdkconfig.prod"),
+    });
+    assert.strictEqual(
+      processed.cacheVariables.CMAKE_FIND_ROOT_PATH_MODE_PACKAGE,
+      "ONLY"
+    );
+  });
+
+  test("keeps escaped and bracketed semicolons inside CMAKE_PREFIX_PATH entries", () => {
+    const workspace = Uri.file(join(tmpdir(), "typed-cache"));
+    const processed = processConfigurePresetVariables(
+      {
+        name: "typed",
+        cacheVariables: {
+          CMAKE_PREFIX_PATH: {
+            type: "PATH",
+            value: "/opt/with\\;semi;[sdk;dir];relative",
+          },
+        },
+      },
+      workspace,
+      true
+    );
+
+    assert.deepStrictEqual(processed.cacheVariables.CMAKE_PREFIX_PATH, {
+      type: "PATH",
+      value: [
+        "/opt/with\\;semi",
+        "[sdk;dir]",
+        join(workspace.fsPath, "relative"),
+      ].join(";"),
+    });
+  });
 });

@@ -117,7 +117,9 @@ export function assignCompilerDefine(
     COMPILER_OVERRIDE_KEYS.has(define.key) ||
     defines[define.key] === undefined
   ) {
-    defines[define.key] = define.value;
+    defines[define.key] = define.type
+      ? { value: define.value, type: define.type }
+      : define.value;
   }
 }
 
@@ -129,11 +131,11 @@ export function legacySettingsToCmakeDefines(input: {
   sdkconfigFilePath?: unknown;
   sdkconfigDefaults?: unknown;
   cmakeCompilerArgs?: unknown;
-}): { [key: string]: string } {
-  const defines: { [key: string]: string } = {};
+}): { [key: string]: CMakeDefineMapValue } {
+  const defines: { [key: string]: CMakeDefineMapValue } = {};
   if (
     typeof input.sdkconfigFilePath === "string" &&
-    input.sdkconfigFilePath.trim() !== ""
+    input.sdkconfigFilePath !== ""
   ) {
     defines.SDKCONFIG = input.sdkconfigFilePath;
   }
@@ -174,11 +176,19 @@ export function cmakeDefinesFromCompilerArgs(args?: string[]): CMakeDefine[] {
     if (separator <= 0) {
       continue;
     }
-    const key = body.slice(0, separator);
-    if (CMAKE_DEFINES_OWNED_BY_IDF_PY.has(key)) {
+    const rawKey = body.slice(0, separator);
+    const typeSeparator = rawKey.indexOf(":");
+    const key = typeSeparator > 0 ? rawKey.slice(0, typeSeparator) : rawKey;
+    const type =
+      typeSeparator > 0 ? rawKey.slice(typeSeparator + 1).trim() : undefined;
+    if (!key || CMAKE_DEFINES_OWNED_BY_IDF_PY.has(key)) {
       continue;
     }
-    byKey.set(key, { key, value: body.slice(separator + 1) });
+    const define: CMakeDefine = { key, value: body.slice(separator + 1) };
+    if (type) {
+      define.type = type;
+    }
+    byKey.set(key, define);
   }
   return [...byKey.values()];
 }

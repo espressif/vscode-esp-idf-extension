@@ -93,19 +93,27 @@ function lockReferencesBoardManager(projectDir: string): boolean {
   }
 }
 
-function valueReferencesBoardManager(value: unknown): boolean {
+function valueReferencesBoardManager(
+  value: unknown,
+  visited: Set<object> = new Set()
+): boolean {
   if (typeof value === "string") {
     return BOARD_MANAGER_NAMES.has(value);
   }
   if (!value || typeof value !== "object") {
     return false;
   }
+  if (visited.has(value)) {
+    return false;
+  }
+  visited.add(value);
   if (Array.isArray(value)) {
-    return value.some(valueReferencesBoardManager);
+    return value.some((child) => valueReferencesBoardManager(child, visited));
   }
   return Object.entries(value).some(
     ([key, child]) =>
-      BOARD_MANAGER_NAMES.has(key) || valueReferencesBoardManager(child)
+      BOARD_MANAGER_NAMES.has(key) ||
+      valueReferencesBoardManager(child, visited)
   );
 }
 

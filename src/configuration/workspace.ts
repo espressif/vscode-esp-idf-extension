@@ -268,7 +268,7 @@ export async function getSDKConfigFilePath(
     const sdkconfigFilePath = readCMakeDefines(workspacePath).find(
       (define) => define.key === "SDKCONFIG"
     )?.value;
-    return sdkconfigFilePath || join(workspacePath.fsPath, "sdkconfig");
+    return resolveSdkconfigSettingPath(workspacePath, sdkconfigFilePath);
   } catch (error) {
     const errMsg =
       error && typeof error === "object" && "message" in error
@@ -283,6 +283,19 @@ export async function getSDKConfigFilePath(
     );
     return join(workspacePath.fsPath, "sdkconfig");
   }
+}
+
+function resolveSdkconfigSettingPath(
+  workspacePath: Uri,
+  sdkconfigFilePath: string | undefined
+): string {
+  if (!sdkconfigFilePath) {
+    return join(workspacePath.fsPath, "sdkconfig");
+  }
+  if (isAbsolute(sdkconfigFilePath) || sdkconfigFilePath.includes("${")) {
+    return sdkconfigFilePath;
+  }
+  return join(workspacePath.fsPath, sdkconfigFilePath);
 }
 
 export async function delConfigFile(workspaceRoot: Uri) {

@@ -17,6 +17,7 @@
 
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { Logger } from "../../common/logger";
 
 const BOARD_MANAGER_DEFAULTS = join(
   "components",
@@ -55,7 +56,12 @@ export function readBoardManagerDefaultsValue(
   }
   try {
     return readConfigAssignment(readFileSync(defaultsPath, "utf8"), key);
-  } catch {
+  } catch (error) {
+    Logger.error(
+      `Failed to read ${defaultsPath}`,
+      error as Error,
+      "boardManager readBoardManagerDefaultsValue"
+    );
     return "";
   }
 }

@@ -205,4 +205,25 @@ suite("idf.py arguments", () => {
       ]
     );
   });
+
+  test("typed and untyped compiler definitions share one key", () => {
+    assert.deepStrictEqual(
+      cmakeDefinesFromCompilerArgs([
+        "-DFOO=1",
+        "-DFOO:STRING=typed",
+        "-DBAR:BOOL=OFF",
+        "-DBAR=plain",
+      ]),
+      [
+        { key: "FOO", value: "typed", type: "STRING" },
+        { key: "BAR", value: "plain" },
+      ]
+    );
+    assert.deepStrictEqual(
+      cmakeDefineArgs(
+        cmakeDefinesFromCompilerArgs(["-DFOO:BOOL=OFF", "-DBAR=1"])
+      ),
+      ["-DFOO:BOOL=OFF", "-DBAR=1"]
+    );
+  });
 });

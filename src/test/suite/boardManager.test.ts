@@ -136,6 +136,35 @@ suite("board manager", () => {
       );
     });
 
+    test("keeps parentheses inside a custom board path", () => {
+      const output = [
+        "Customer Boards:",
+        " boards (../col1 (copy)/boards):",
+        "  [46] dup_board",
+        " boards (../col2/boards):",
+        "  [47] dup_board",
+        "",
+      ].join("\n");
+
+      const boards = parseBoardList(output);
+      assert.deepStrictEqual(
+        boards.map((board) => ({
+          location: board.location,
+          selector: board.selector,
+        })),
+        [
+          {
+            location: "../col1 (copy)/boards",
+            selector: "../col1 (copy)/boards/dup_board",
+          },
+          {
+            location: "../col2/boards",
+            selector: "../col2/boards/dup_board",
+          },
+        ]
+      );
+    });
+
     test("uses the index when a repeated source has no path", () => {
       const output = [
         " boards:",
@@ -378,6 +407,26 @@ suite("board manager", () => {
         { recursive: true }
       );
       assert.strictEqual(projectProvidesBoardManager(managed), true);
+    });
+
+    test("detects a board manager name in a cyclic lock file", () => {
+      const projectDir = createProject();
+      writeText(
+        projectDir,
+        "dependencies.lock",
+        [
+          "dependencies:",
+          "  loop: &id",
+          "    nested: *id",
+          "    version: 1.0.0",
+          "  espressif/esp_board_manager:",
+          '    version: "*"',
+          "direct_dependencies:",
+          "  - loop",
+          "version: 2.0.0",
+        ].join("\n")
+      );
+      assert.strictEqual(projectProvidesBoardManager(projectDir), true);
     });
 
     test("accepts a transitive lock entry", () => {

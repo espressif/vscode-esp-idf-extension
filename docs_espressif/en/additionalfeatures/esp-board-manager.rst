@@ -36,12 +36,12 @@ Configure the project
 List boards
 ~~~~~~~~~~~
 
-**ESP-IDF: List ESP Board Manager Boards** runs ``idf.py bmgr -l`` and prints the listing in the **ESP Board Manager** output channel. When **idf.boardManagerCustomBoardPaths** is not empty, those directories are passed as ``idf.py bmgr -c path1;path2``.
+**ESP-IDF: List ESP Board Manager Boards** runs ``idf.py bmgr -l`` and prints the listing in the **ESP-IDF** output channel, tagged **ESP Board Manager**. When **idf.boardManagerCustomBoardPaths** is not empty, those directories are passed as ``idf.py bmgr -c path1;path2``.
 
 Select a board and generate code
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**ESP-IDF: Select ESP Board Manager Board and Generate Code** lists the boards, then asks you to pick one. Each entry is shown as ``[index] name`` with its source. When the same name appears in more than one source, the value passed to ``idf.py bmgr -b`` is ``source/name``. If the listing contains no boards, you can type a board name or index.
+**ESP-IDF: Select ESP Board Manager Board and Generate Code** lists the boards, then asks you to pick one. Each entry is shown as ``[index] name`` with its source. When the same name appears in more than one source, the value passed to ``idf.py bmgr -b`` is ``source/name``. When custom roots share a leaf name, selection passes the board directory path rather than ``source/name``. When the source is still ambiguous, it can pass the board index. If the listing contains no boards, you can type a board name or index.
 
 The command then runs ``idf.py bmgr -b`` with the same ``-c`` paths used for the listing. Generated sources are written to ``components/gen_bmgr_codes``. Switching boards clears ``sdkconfig``.
 
@@ -74,6 +74,6 @@ Board Manager Usage
 
 1. Run **ESP-IDF: Configure Current ESP-IDF Project for ESP Board Manager** when ``esp-bmgr-assist`` is not installed, or when the project does not already provide ``esp_board_manager``.
 2. When the board is outside the default scan paths, run **ESP-IDF: Select ESP Board Manager Custom Board Paths** or set **idf.boardManagerCustomBoardPaths**.
-3. Run **ESP-IDF: List ESP Board Manager Boards** and confirm the board appears in the **ESP Board Manager** output channel.
+3. Run **ESP-IDF: List ESP Board Manager Boards** and confirm the board appears in the **ESP-IDF** output channel under the **ESP Board Manager** tag.
 4. Run **ESP-IDF: Select ESP Board Manager Board and Generate Code** and choose the board.
 5. Build the project as usual.

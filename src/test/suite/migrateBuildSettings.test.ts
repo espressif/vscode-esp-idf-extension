@@ -16,7 +16,15 @@ import {
 } from "vscode";
 import { jobCountFromNinjaArgs } from "../../build/buildJobs";
 import { legacySettingsToCmakeDefines } from "../../build/cmakeDefineModel";
+import {
+  applySdkconfigEnv,
+  readCMakeDefines,
+} from "../../build/readCmakeDefines";
 import { Logger } from "../../common/logger";
+import {
+  resetIdfConfigurationSource,
+  setIdfConfigurationSource,
+} from "../../configuration/idfConfigurationSource";
 import { migrateLegacyBuildSettings } from "../../configuration/migrateBuildSettings";
 import { createMockMemento } from "../mockUtils";
 
@@ -125,6 +133,41 @@ suite("legacy build setting values", () => {
     );
   });
 
+  test("omits explicitly empty sdkconfig settings", () => {
+    assert.deepStrictEqual(
+      legacySettingsToCmakeDefines({
+        sdkconfigFilePath: "",
+        sdkconfigDefaults: [],
+      }),
+      {}
+    );
+    assert.deepStrictEqual(legacySettingsToCmakeDefines({}), {});
+  });
+
+  test("typed compiler definitions keep their type in the migrated map", () => {
+    assert.deepStrictEqual(
+      legacySettingsToCmakeDefines({
+        cmakeCompilerArgs: ["-DFOO=1", "-DFOO:BOOL=OFF"],
+      }),
+      {
+        FOO: { value: "OFF", type: "BOOL" },
+      }
+    );
+  });
+
+  test("empty sdkconfig defines are applied to the environment", () => {
+    const env: NodeJS.ProcessEnv = {
+      SDKCONFIG: "inherited",
+      SDKCONFIG_DEFAULTS: "inherited.defaults",
+    };
+    applySdkconfigEnv(env, [
+      { key: "SDKCONFIG", value: "" },
+      { key: "SDKCONFIG_DEFAULTS", value: "" },
+    ]);
+    assert.strictEqual(env.SDKCONFIG, "");
+    assert.strictEqual(env.SDKCONFIG_DEFAULTS, "");
+  });
+
   test("reads -j, -jN, and --jobs and drops other ninja flags", () => {
     assert.deepStrictEqual(jobCountFromNinjaArgs(["-j", "8", "-v"]), {
       jobs: 8,
@@ -178,7 +221,7 @@ suite("migrateLegacyBuildSettings", () => {
     ).then(() => updates);
   }
 
-  test("writes cmake defines and removes the old keys", async () => {
+  test("writes cmake defines and keeps the old keys", async () => {
     const updates = await runWith({
       "idf.sdkconfigFilePath": {
         globalValue: "${workspaceFolder}/sdkconfig.prod",
@@ -201,21 +244,6 @@ suite("migrateLegacyBuildSettings", () => {
         },
         target: ConfigurationTarget.Global,
       },
-      {
-        key: "idf.sdkconfigFilePath",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-      {
-        key: "idf.sdkconfigDefaults",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-      {
-        key: "idf.cmakeCompilerArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
     ]);
   });
 
@@ -225,32 +253,20 @@ suite("migrateLegacyBuildSettings", () => {
       "idf.sdkconfigFilePath": { globalValue: "other" },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.sdkconfigFilePath",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
-  test("removes compiler args that contribute no cache entries", async () => {
+  test("keeps compiler args that contribute no cache entries", async () => {
     const updates = await runWith({
       "idf.cmakeCompilerArgs": {
         globalValue: ["-G", "Ninja", "-DESP_PLATFORM=1", "-DCCACHE_ENABLE=1"],
       },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.cmakeCompilerArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
-  test("writes the job count and removes idf.ninjaArgs", async () => {
+  test("writes the job count and keeps idf.ninjaArgs", async () => {
     const updates = await runWith({
       "idf.ninjaArgs": { globalValue: ["-j", "8", "-v"] },
       "idf.buildJobs": { defaultValue: 0 },
@@ -262,26 +278,15 @@ suite("migrateLegacyBuildSettings", () => {
         value: 8,
         target: ConfigurationTarget.Global,
       },
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
     ]);
   });
 
-  test("removes ninja args that have no job count", async () => {
+  test("keeps ninja args that have no job count", async () => {
     const updates = await runWith({
       "idf.ninjaArgs": { globalValue: ["-v"] },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
   test("does not overwrite an existing idf.buildJobs", async () => {
@@ -290,13 +295,7 @@ suite("migrateLegacyBuildSettings", () => {
       "idf.ninjaArgs": { globalValue: ["-j", "8"] },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
   test("migrates ninja jobs over an explicit buildJobs of zero", async () => {
@@ -309,11 +308,6 @@ suite("migrateLegacyBuildSettings", () => {
       {
         key: "idf.buildJobs",
         value: 8,
-        target: ConfigurationTarget.Global,
-      },
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
         target: ConfigurationTarget.Global,
       },
     ]);
@@ -378,13 +372,7 @@ suite("migrateLegacyBuildSettings", () => {
       "idf.ninjaArgs": { workspaceValue: ["-v"] },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Workspace,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
   test("folder ninja args keep an inherited buildJobs when a nearer ninja count would replace it", async () => {
@@ -447,13 +435,7 @@ suite("migrateLegacyBuildSettings", () => {
       "idf.ninjaArgs": { workspaceValue: ["-v"] },
     });
 
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Workspace,
-      },
-    ]);
+    assert.deepStrictEqual(updates, []);
   });
 
   test("retries a failed child override after a parent ninja count was migrated", async () => {
@@ -476,6 +458,7 @@ suite("migrateLegacyBuildSettings", () => {
 
     assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 8 });
     assert.deepStrictEqual(inspectData["idf.ninjaArgs"], {
+      globalValue: ["-j", "8"],
       workspaceValue: [],
     });
 
@@ -496,45 +479,68 @@ suite("migrateLegacyBuildSettings", () => {
       (inspectData["idf.buildJobs"] as InspectResult).workspaceValue,
       0
     );
-    assert.strictEqual(
-      (inspectData["idf.ninjaArgs"] as InspectResult | undefined)
-        ?.workspaceValue,
-      undefined
+    assert.deepStrictEqual(
+      (inspectData["idf.ninjaArgs"] as InspectResult).workspaceValue,
+      []
     );
   });
 
-  test("retries a failed child ninja migration without overriding a genuine parent buildJobs", async () => {
+  test("resumes a child override after the parent count was written", async () => {
+    const inspectData: Record<string, InspectResult> = {
+      "idf.ninjaArgs": {
+        globalValue: ["-j", "8"],
+        workspaceValue: [],
+      },
+    };
+    const context = createMockContext();
+    let failAfterParentJobs = true;
+
+    await runWith(inspectData, undefined, {
+      context,
+      failUpdate: (update) =>
+        failAfterParentJobs &&
+        update.key === "idf.buildJobs" &&
+        update.target === ConfigurationTarget.Workspace,
+    });
+
+    assert.strictEqual(
+      (inspectData["idf.buildJobs"] as InspectResult).globalValue,
+      8
+    );
+    assert.deepStrictEqual(inspectData["idf.ninjaArgs"], {
+      globalValue: ["-j", "8"],
+      workspaceValue: [],
+    });
+
+    failAfterParentJobs = false;
+    const updates = await runWith(inspectData, undefined, { context });
+
+    assert.deepStrictEqual(
+      updates.filter((update) => update.key === "idf.buildJobs"),
+      [
+        {
+          key: "idf.buildJobs",
+          value: 0,
+          target: ConfigurationTarget.Workspace,
+        },
+      ]
+    );
+  });
+
+  test("keeps a genuine parent buildJobs when child ninja args have no job count", async () => {
     const inspectData: Record<string, InspectResult> = {
       "idf.buildJobs": { globalValue: 4 },
       "idf.ninjaArgs": { workspaceValue: ["-v"] },
     };
     const context = createMockContext();
-    let failChildNinjaClear = true;
 
-    await runWith(inspectData, undefined, {
-      context,
-      failUpdate: (update) =>
-        failChildNinjaClear &&
-        update.key === "idf.ninjaArgs" &&
-        update.target === ConfigurationTarget.Workspace,
-    });
+    const updates = await runWith(inspectData, undefined, { context });
 
+    assert.deepStrictEqual(updates, []);
     assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 4 });
     assert.deepStrictEqual(inspectData["idf.ninjaArgs"], {
       workspaceValue: ["-v"],
     });
-
-    failChildNinjaClear = false;
-    const updates = await runWith(inspectData, undefined, { context });
-
-    assert.deepStrictEqual(updates, [
-      {
-        key: "idf.ninjaArgs",
-        value: undefined,
-        target: ConfigurationTarget.Workspace,
-      },
-    ]);
-    assert.deepStrictEqual(inspectData["idf.buildJobs"], { globalValue: 4 });
   });
 
   test("workspace sdkconfig keeps inherited compiler arguments", async () => {
@@ -550,18 +556,8 @@ suite("migrateLegacyBuildSettings", () => {
         target: ConfigurationTarget.Global,
       },
       {
-        key: "idf.cmakeCompilerArgs",
-        value: undefined,
-        target: ConfigurationTarget.Global,
-      },
-      {
         key: "idf.cmakeDefines",
         value: { SDKCONFIG: "sdkconfig.ws", FOO: "bar" },
-        target: ConfigurationTarget.Workspace,
-      },
-      {
-        key: "idf.sdkconfigFilePath",
-        value: undefined,
         target: ConfigurationTarget.Workspace,
       },
     ]);
@@ -582,8 +578,25 @@ suite("migrateLegacyBuildSettings", () => {
         target: ConfigurationTarget.Global,
       },
       {
-        key: "idf.cmakeCompilerArgs",
-        value: undefined,
+        key: "idf.cmakeDefines",
+        value: {},
+        target: ConfigurationTarget.Workspace,
+      },
+    ]);
+  });
+
+  test("workspace empty sdkconfig suppresses an inherited sdkconfig path", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigFilePath": {
+        globalValue: "sdkconfig.user",
+        workspaceValue: "",
+      },
+    });
+
+    assert.deepStrictEqual(updates, [
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "sdkconfig.user" },
         target: ConfigurationTarget.Global,
       },
       {
@@ -591,10 +604,19 @@ suite("migrateLegacyBuildSettings", () => {
         value: {},
         target: ConfigurationTarget.Workspace,
       },
+    ]);
+  });
+
+  test("absent workspace sdkconfig still inherits the parent path", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigFilePath": { globalValue: "sdkconfig.user" },
+    });
+
+    assert.deepStrictEqual(updates, [
       {
-        key: "idf.cmakeCompilerArgs",
-        value: undefined,
-        target: ConfigurationTarget.Workspace,
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "sdkconfig.user" },
+        target: ConfigurationTarget.Global,
       },
     ]);
   });
@@ -655,5 +677,87 @@ suite("migrateLegacyBuildSettings", () => {
       "idf.buildJobs": { defaultValue: 0 },
     });
     assert.deepStrictEqual(updates, []);
+  });
+
+  test("empty idf.cmakeDefines still receives converted legacy values", async () => {
+    const updates = await runWith({
+      "idf.cmakeDefines": { globalValue: {} },
+      "idf.sdkconfigFilePath": { globalValue: "sdkconfig.prod" },
+    });
+
+    assert.deepStrictEqual(
+      updates.find((update) => update.key === "idf.cmakeDefines"),
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "sdkconfig.prod" },
+        target: ConfigurationTarget.Global,
+      }
+    );
+  });
+
+  test("snapshots legacy values before migrating them", async () => {
+    const context = createMockContext();
+    await runWith(
+      {
+        "idf.cmakeCompilerArgs": { globalValue: ["-G", "Ninja", "-DFOO=bar"] },
+        "idf.ninjaArgs": { globalValue: ["-j", "4", "-v"] },
+      },
+      undefined,
+      { context }
+    );
+
+    assert.deepStrictEqual(
+      context.globalState.get("idf.legacyBuildSettingsBackup"),
+      {
+        global: {
+          "idf.cmakeCompilerArgs": ["-G", "Ninja", "-DFOO=bar"],
+          "idf.ninjaArgs": ["-j", "4", "-v"],
+        },
+      }
+    );
+  });
+
+  test("effective cmake defines keep workspace replacement after migration", async () => {
+    const inspectData: Record<string, InspectResult> = {
+      "idf.cmakeCompilerArgs": {
+        globalValue: ["-DBAR=1"],
+        workspaceValue: ["-DFOO=2"],
+      },
+    };
+    await runWith(inspectData);
+
+    setIdfConfigurationSource({
+      getScoped(_section, _scope, key) {
+        if (key !== "idf.cmakeDefines") {
+          return undefined;
+        }
+        return {
+          ...(inspectData["idf.cmakeDefines"]?.globalValue as object),
+          ...(inspectData["idf.cmakeDefines"]?.workspaceValue as object),
+        };
+      },
+      inspectGlobal() {
+        return undefined;
+      },
+      inspectScoped() {
+        return inspectData["idf.cmakeDefines"];
+      },
+      updateScoped: async () => undefined,
+      updateGlobal: async () => undefined,
+      refreshConfiguration() {
+        return undefined;
+      },
+    });
+    try {
+      assert.deepStrictEqual(
+        readCMakeDefines().map((define) => ({
+          key: define.key,
+          value: define.value,
+        })),
+        [{ key: "FOO", value: "2" }]
+      );
+    } finally {
+      resetIdfConfigurationSource();
+    }
   });
 });

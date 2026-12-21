@@ -21,7 +21,7 @@
    * - 构建、烧录项目并监视设备
      - 此命令可用于构建项目、将二进制程序写入设备，并启动监视终端，效果类似于 ``idf.py build flash monitor``。
    * - 构建项目
-     - 使用 ``idf.py build``（或 ``idf.py app``、``idf.py bootloader``、``idf.py partition-table``）构建项目。在后续构建中，组件的 ``idf_ext.py`` 回调会在 CMake 之前运行。全新项目的首次构建不会运行这些回调，因为 ``project_description.json`` 尚不存在，包括在 CMake 之前，因此依赖回调的配置参数在首次配置时可能不同。额外的 CMake 缓存项（包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）来自 **idf.cmakeDefines**。在 ESP-IDF 6.1 及更高版本中，**idf.buildJobs** 是环境变量 ``IDF_PY_BUILD_JOBS``；``idf.py`` 不接受 ``-j``。``0`` 表示由 ``idf.py`` 自行决定，除非遗留的 ``idf.ninjaArgs`` 包含 ``-j``，构建任务仍会应用该作业数。
+     - 使用 ``idf.py build``（或 ``idf.py app``、``idf.py bootloader``、``idf.py partition-table``）构建项目。在后续构建中，组件的 ``idf_ext.py`` 回调会在 CMake 之前运行。全新项目的首次构建不会运行这些回调，因为 ``project_description.json`` 尚不存在，包括在 CMake 之前，因此依赖回调的配置参数在首次配置时可能不同。额外的 CMake 缓存项（包括 ``SDKCONFIG`` 和 ``SDKCONFIG_DEFAULTS``）来自 **idf.cmakeDefines**。在 ESP-IDF 6.1 及更高版本中，**idf.buildJobs** 是环境变量 ``IDF_PY_BUILD_JOBS``；``idf.py`` 不接受 ``-j``。当所选预设的 ``ninjaArgs`` 指定了正的作业数时，该数量会覆盖 **idf.buildJobs** 的 ``0`` 并由构建应用。否则，``0`` 表示由 ``idf.py`` 自行决定。遗留的 ``idf.ninjaArgs`` 若包含 ``-j``，仅在 ESP-IDF 6.1 及更高版本中仍会应用；在更早的版本中，构建会发出警告且不转发作业数。
    * - 清除 eFuse 摘要
      - 从 ESP-IDF 资源管理器的 EFUSEEXPLORER 中清除 eFuse 摘要集。
    * - 清除 ESP-IDF 搜索结果

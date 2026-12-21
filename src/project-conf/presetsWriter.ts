@@ -32,12 +32,20 @@ import { getProjectConfigurationElements } from "./presetsReader";
  */
 export async function updateCurrentProfileIdfTarget(
   idfTarget: string,
-  workspaceFolder: Uri
-) {
-  await updateCurrentProjectConfiguration(workspaceFolder, (preset) => {
-    preset.cacheVariables = { ...preset.cacheVariables, IDF_TARGET: idfTarget };
-    return preset;
-  });
+  workspaceFolder: Uri,
+  presetName?: string
+): Promise<boolean> {
+  return updateCurrentProjectConfiguration(
+    workspaceFolder,
+    (preset) => {
+      preset.cacheVariables = {
+        ...preset.cacheVariables,
+        IDF_TARGET: idfTarget,
+      };
+      return preset;
+    },
+    presetName
+  );
 }
 
 export async function updateCurrentProfileOpenOcdConfigs(
@@ -91,14 +99,17 @@ export async function updateCurrentProfileCustomExtraVars(
  */
 export async function updateCurrentProjectConfiguration(
   workspaceFolder: Uri,
-  updateFunction: (preset: ConfigurePreset) => ConfigurePreset
-): Promise<void> {
-  const selectedConfig = ESP.ProjectConfiguration.store.get<string>(
-    ESP.ProjectConfiguration.SELECTED_CONFIG
-  );
+  updateFunction: (preset: ConfigurePreset) => ConfigurePreset,
+  presetName?: string
+): Promise<boolean> {
+  const selectedConfig =
+    presetName ??
+    ESP.ProjectConfiguration.store.get<string>(
+      ESP.ProjectConfiguration.SELECTED_CONFIG
+    );
 
   if (!selectedConfig) {
-    return;
+    return false;
   }
 
   const target = await locatePreset(workspaceFolder, selectedConfig);
@@ -112,7 +123,7 @@ export async function updateCurrentProjectConfiguration(
       err,
       "updateCurrentProjectConfiguration project-conf"
     );
-    return;
+    return false;
   }
 
   const updatedPreset = updateFunction(target.preset);
@@ -138,6 +149,7 @@ export async function updateCurrentProjectConfiguration(
     selectedConfig,
     resolvedPresets[selectedConfig] ?? updatedPreset
   );
+  return true;
 }
 
 /**

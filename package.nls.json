@@ -156,7 +156,7 @@
   "param.monitorEnableTimestamps": "Enable timestamps in IDF monitor",
   "param.monitorNoReset": "Enable no-reset flag to IDF monitor",
   "param.monitorDelay": "Delay to start debug session after IDF monitor execution or breaking monitor session (ms)",
-  "param.buildJobs": "Number of parallel build jobs. On ESP-IDF 6.1 and later the count is the IDF_PY_BUILD_JOBS environment variable; idf.py does not accept -j. 0 leaves the count to idf.py unless leftover idf.ninjaArgs include -j, which the build task still applies.",
+  "param.buildJobs": "Number of parallel build jobs. On ESP-IDF 6.1 and later the count is the IDF_PY_BUILD_JOBS environment variable; idf.py does not accept -j. When the selected preset's ninjaArgs specify a positive job count, that count overrides idf.buildJobs: 0 and is applied by the build. Otherwise, 0 leaves the choice to idf.py. Leftover idf.ninjaArgs containing -j are still applied only on ESP-IDF 6.1 and later; on older releases, the build warns and forwards no job count.",
   "param.notificationMode": "ESP-IDF extension notifications and output focus mode",
   "param.notificationMode.all": "Show notifications and focus on tasks output",
   "param.notificationMode.notification": "Show notifications but do not focus on tasks output",

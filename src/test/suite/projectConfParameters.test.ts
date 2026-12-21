@@ -44,7 +44,11 @@ import {
   migrateLegacyConfiguration,
 } from "../../project-conf/legacy";
 import { getPresetParameterValue } from "../../project-conf/presetSettings";
-import { createStarterPresetsFile } from "../../project-conf/presetsWriter";
+import {
+  createStarterPresetsFile,
+  updateCurrentProfileIdfTarget,
+} from "../../project-conf/presetsWriter";
+import { getSDKConfigFilePath } from "../../configuration/workspace";
 import { createMockMemento } from "../mockUtils";
 
 const fullPreset: ConfigurePreset = {
@@ -651,5 +655,80 @@ suite("Starter CMakePresets file", () => {
     );
     assert.strictEqual(outcome, "unreadable");
     assert.strictEqual(await readFile(presetsPath, "utf8"), malformed);
+  });
+});
+
+suite("Preset target write and sdkconfig path", () => {
+  let workspaceFolder: string;
+
+  suiteSetup(() => {
+    Logger.init(createMockContext());
+    ESP.ProjectConfiguration.store = ProjectConfigStore.init(
+      createMockContext()
+    );
+  });
+
+  setup(async () => {
+    workspaceFolder = await mkdtemp(join(tmpdir(), "esp-idf-sdkconfig-"));
+  });
+
+  teardown(async () => {
+    resetIdfConfigurationSource();
+    await remove(workspaceFolder);
+  });
+
+  test("returns false when the selected preset cannot be located", async () => {
+    ESP.ProjectConfiguration.store.set(
+      ESP.ProjectConfiguration.SELECTED_CONFIG,
+      "missing"
+    );
+    const committed = await updateCurrentProfileIdfTarget(
+      "esp32c3",
+      Uri.file(workspaceFolder),
+      "missing"
+    );
+    assert.strictEqual(committed, false);
+  });
+
+  test("writes IDF_TARGET to the captured preset", async () => {
+    await writeJson(join(workspaceFolder, "CMakePresets.json"), {
+      version: 3,
+      configurePresets: [{ name: "default", cacheVariables: {} }],
+    });
+    ESP.ProjectConfiguration.store.set(
+      ESP.ProjectConfiguration.SELECTED_CONFIG,
+      "default"
+    );
+    const committed = await updateCurrentProfileIdfTarget(
+      "esp32s3",
+      Uri.file(workspaceFolder),
+      "default"
+    );
+    assert.strictEqual(committed, true);
+    const written = await readJson(join(workspaceFolder, "CMakePresets.json"));
+    assert.strictEqual(
+      written.configurePresets[0].cacheVariables.IDF_TARGET,
+      "esp32s3"
+    );
+  });
+
+  test("joins a relative SDKCONFIG path to the workspace folder", async () => {
+    setIdfConfigurationSource({
+      getScoped(_section, _scope, key) {
+        return key === "idf.cmakeDefines"
+          ? { SDKCONFIG: "sdkconfig.prod" }
+          : undefined;
+      },
+      inspectGlobal() {
+        return undefined;
+      },
+      updateScoped: async () => undefined,
+      updateGlobal: async () => undefined,
+      refreshConfiguration() {
+        return undefined;
+      },
+    });
+    const resolved = await getSDKConfigFilePath(Uri.file(workspaceFolder));
+    assert.strictEqual(resolved, join(workspaceFolder, "sdkconfig.prod"));
   });
 });

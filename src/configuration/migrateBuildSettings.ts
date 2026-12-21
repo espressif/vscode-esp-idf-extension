@@ -27,13 +27,8 @@ import { jobCountFromNinjaArgs } from "../build/buildJobs";
 import { legacySettingsToCmakeDefines } from "../build/cmakeDefineModel";
 import { Logger } from "../common/logger";
 
-const LEGACY_DEFINE_KEYS = [
-  "idf.sdkconfigFilePath",
-  "idf.sdkconfigDefaults",
-  "idf.cmakeCompilerArgs",
-] as const;
-
 const MIGRATED_BUILD_JOBS_STATE = "idf.migratedNinjaBuildJobs";
+const LEGACY_BUILD_SETTINGS_BACKUP = "idf.legacyBuildSettingsBackup";
 
 type MigratedNinjaBuildJobs = {
   global?: number;
@@ -76,17 +71,6 @@ function explicitValue(
   property: ScopeProperty
 ): unknown {
   return config.inspect(key)?.[property];
-}
-
-async function clearExplicit(
-  config: WorkspaceConfiguration,
-  key: string,
-  scope: ScopeConfig
-): Promise<void> {
-  if (explicitValue(config, key, scope.property) === undefined) {
-    return;
-  }
-  await config.update(key, undefined, scope.target);
 }
 
 type LegacySnapshot = {
@@ -273,6 +257,18 @@ function compilerArgsForSnapshot(
   return undefined;
 }
 
+function isExplicitEmptySdkconfig(snapshot: LegacySnapshot): boolean {
+  const emptyPath =
+    typeof snapshot.sdkconfigFilePath === "string" &&
+    snapshot.sdkconfigFilePath === "";
+  const emptyDefaults =
+    Array.isArray(snapshot.sdkconfigDefaults) &&
+    snapshot.sdkconfigDefaults.every(
+      (file) => typeof file !== "string" || file === ""
+    );
+  return emptyPath || emptyDefaults;
+}
+
 async function migrateSnapshot(
   snapshot: LegacySnapshot,
   snapshots: LegacySnapshot[],
@@ -299,10 +295,16 @@ async function migrateSnapshot(
     const replacesInheritedCompilerArgs =
       snapshot.cmakeCompilerArgs !== undefined &&
       scope.property !== "globalValue";
+    const replacesInheritedSdkconfig =
+      isExplicitEmptySdkconfig(snapshot) && scope.property !== "globalValue";
     const hasDefines = Object.keys(defines).length > 0;
+    const canWriteDefines =
+      existingDefines === undefined || isEmptyDefinesMap(existingDefines);
     if (
-      existingDefines === undefined &&
-      (hasDefines || replacesInheritedCompilerArgs)
+      canWriteDefines &&
+      (hasDefines ||
+        replacesInheritedCompilerArgs ||
+        replacesInheritedSdkconfig)
     ) {
       await config.update("idf.cmakeDefines", defines, scope.target);
       Logger.info(
@@ -310,16 +312,15 @@ async function migrateSnapshot(
         "migrateBuildSettings"
       );
     } else if (
-      existingDefines !== undefined &&
-      (hasDefines || replacesInheritedCompilerArgs)
+      !canWriteDefines &&
+      (hasDefines ||
+        replacesInheritedCompilerArgs ||
+        replacesInheritedSdkconfig)
     ) {
       Logger.info(
-        `Removed legacy cmake settings; idf.cmakeDefines already set at ${scope.property}`,
+        `Left legacy cmake settings; idf.cmakeDefines already set at ${scope.property}`,
         "migrateBuildSettings"
       );
-    }
-    for (const key of LEGACY_DEFINE_KEYS) {
-      await clearExplicit(config, key, scope);
     }
   }
 
@@ -335,8 +336,8 @@ async function migrateSnapshot(
     const keepsExistingJobs =
       typeof existingJobs === "number" && existingJobs > 0;
     if (!keepsExistingJobs && parsed.jobs) {
-      await config.update("idf.buildJobs", parsed.jobs, scope.target);
       await recordMigratedBuildJobs(context, scope, parsed.jobs);
+      await config.update("idf.buildJobs", parsed.jobs, scope.target);
       snapshot.resolvedBuildJobs = parsed.jobs;
       Logger.info(
         `Migrated idf.ninjaArgs to idf.buildJobs ${parsed.jobs} at ${scope.property}`,
@@ -361,7 +362,89 @@ async function migrateSnapshot(
         "migrateBuildSettings"
       );
     }
-    await config.update("idf.ninjaArgs", undefined, scope.target);
+  }
+}
+
+function isEmptyDefinesMap(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value as object).length === 0
+  );
+}
+
+type LegacyBuildSettingsBackup = {
+  global?: { [key: string]: unknown };
+  workspace?: { [key: string]: unknown };
+  folders?: { [fsPath: string]: { [key: string]: unknown } };
+};
+
+function backupBucket(
+  backup: LegacyBuildSettingsBackup,
+  scope: ScopeConfig
+): { [key: string]: unknown } {
+  if (scope.property === "globalValue") {
+    backup.global = backup.global ?? {};
+    return backup.global;
+  }
+  if (scope.property === "workspaceValue") {
+    backup.workspace = backup.workspace ?? {};
+    return backup.workspace;
+  }
+  const fsPath = scope.folder?.uri.fsPath ?? "";
+  backup.folders = backup.folders ?? {};
+  backup.folders[fsPath] = backup.folders[fsPath] ?? {};
+  return backup.folders[fsPath];
+}
+
+async function snapshotLegacyBuildSettings(
+  context: ExtensionContext,
+  snapshots: LegacySnapshot[]
+): Promise<void> {
+  const globalBackup: LegacyBuildSettingsBackup = {
+    ...(context.globalState.get<LegacyBuildSettingsBackup>(
+      LEGACY_BUILD_SETTINGS_BACKUP
+    ) ?? {}),
+  };
+  const workspaceBackup: LegacyBuildSettingsBackup = {
+    ...(context.workspaceState.get<LegacyBuildSettingsBackup>(
+      LEGACY_BUILD_SETTINGS_BACKUP
+    ) ?? {}),
+  };
+  let globalChanged = false;
+  let workspaceChanged = false;
+  for (const snapshot of snapshots) {
+    const backup =
+      snapshot.scope.property === "globalValue" ? globalBackup : workspaceBackup;
+    const bucket = backupBucket(backup, snapshot.scope);
+    const values: { [key: string]: unknown } = {
+      "idf.sdkconfigFilePath": snapshot.sdkconfigFilePath,
+      "idf.sdkconfigDefaults": snapshot.sdkconfigDefaults,
+      "idf.cmakeCompilerArgs": snapshot.cmakeCompilerArgs,
+      "idf.ninjaArgs": snapshot.ninjaArgs,
+    };
+    for (const [key, value] of Object.entries(values)) {
+      if (value !== undefined && bucket[key] === undefined) {
+        bucket[key] = value;
+        if (snapshot.scope.property === "globalValue") {
+          globalChanged = true;
+        } else {
+          workspaceChanged = true;
+        }
+      }
+    }
+  }
+  if (globalChanged) {
+    await context.globalState.update(LEGACY_BUILD_SETTINGS_BACKUP, {
+      global: globalBackup.global,
+    });
+  }
+  if (workspaceChanged) {
+    await context.workspaceState.update(LEGACY_BUILD_SETTINGS_BACKUP, {
+      workspace: workspaceBackup.workspace,
+      folders: workspaceBackup.folders,
+    });
   }
 }
 
@@ -373,6 +456,7 @@ export async function migrateLegacyBuildSettings(
   const snapshots = getScopeConfigs().map((scope) =>
     readSnapshot(scope, recorded)
   );
+  await snapshotLegacyBuildSettings(context, snapshots);
   for (const snapshot of snapshots) {
     try {
       await migrateSnapshot(snapshot, snapshots, context);

@@ -113,7 +113,8 @@ function processConfigurePresetCacheVariables(
           value.value,
           workspaceFolder,
           preset,
-          resolvePaths
+          resolvePaths,
+          typeof value.type === "string" ? value.type : undefined
         ),
       };
       continue;
@@ -140,24 +141,80 @@ function expandCacheVariableString(
   value: string,
   workspaceFolder: Uri,
   preset: ConfigurePreset,
-  resolvePaths: boolean
+  resolvePaths: boolean,
+  type?: string
 ): string {
   const substituted =
     substituteVariablesInConfigurePreset(value, workspaceFolder, preset) ??
     value;
-  const isPathVariable = key === "SDKCONFIG" || key.includes("PATH");
-  if (!resolvePaths || !isPathVariable || !substituted) {
+  if (!resolvePaths || !isPathCacheVariable(key, type) || !substituted) {
     return substituted;
   }
   // CMAKE_PREFIX_PATH and other CMake path lists are `;`-separated. Joining
   // the whole value would collapse every entry after the first.
-  if (key !== "SDKCONFIG" && substituted.includes(";")) {
-    return substituted
-      .split(";")
-      .map((entry) => resolveRelativePresetPath(entry, workspaceFolder))
+  if (isPathListCacheVariable(key, type) && substituted.includes(";")) {
+    return splitCMakeList(substituted)
+      .map((entry) =>
+        entry.startsWith("[")
+          ? entry
+          : resolveRelativePresetPath(entry, workspaceFolder)
+      )
       .join(";");
   }
   return resolveRelativePresetPath(substituted, workspaceFolder);
+}
+
+function isPathCacheVariable(key: string, type?: string): boolean {
+  if (type === "PATH" || type === "FILEPATH") {
+    return true;
+  }
+  if (type) {
+    return false;
+  }
+  return key === "SDKCONFIG" || key.endsWith("PATH");
+}
+
+function isPathListCacheVariable(key: string, type?: string): boolean {
+  if (type === "PATH") {
+    return true;
+  }
+  if (type) {
+    return false;
+  }
+  return key !== "SDKCONFIG" && key.endsWith("PATH");
+}
+
+/** Split on unescaped `;` outside balanced CMake square-bracket groups. */
+function splitCMakeList(value: string): string[] {
+  const entries: string[] = [];
+  let current = "";
+  let bracketDepth = 0;
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    if (character === "\\" && index + 1 < value.length) {
+      current += character + value[index + 1];
+      index++;
+      continue;
+    }
+    if (character === "[") {
+      bracketDepth++;
+      current += character;
+      continue;
+    }
+    if (character === "]" && bracketDepth > 0) {
+      bracketDepth--;
+      current += character;
+      continue;
+    }
+    if (character === ";" && bracketDepth === 0) {
+      entries.push(current);
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  entries.push(current);
+  return entries;
 }
 
 function resolveRelativePresetPath(

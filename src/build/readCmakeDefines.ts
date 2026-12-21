@@ -89,7 +89,12 @@ function legacyCMakeDefines(scope?: ConfigurationScope): CMakeDefine[] {
     sdkconfigDefaults: readSettingsParameter("idf.sdkconfigDefaults", scope),
     cmakeCompilerArgs: readSettingsParameter("idf.cmakeCompilerArgs", scope),
   });
-  return Object.entries(defines).map(([key, value]) => ({ key, value }));
+  return Object.entries(defines).map(([key, raw]) => {
+    if (typeof raw === "string") {
+      return { key, value: raw };
+    }
+    return { key, value: raw.value, type: raw.type };
+  });
 }
 
 /** SDKCONFIG and SDKCONFIG_DEFAULTS are the two cache entries idf.py also reads from the environment. */
@@ -97,13 +102,14 @@ export function applySdkconfigEnv(
   env: NodeJS.ProcessEnv,
   defines: CMakeDefine[]
 ): void {
-  const sdkconfig = defines.find((define) => define.key === "SDKCONFIG")?.value;
-  if (sdkconfig) {
-    env.SDKCONFIG = sdkconfig;
+  const sdkconfig = defines.find((define) => define.key === "SDKCONFIG");
+  if (sdkconfig !== undefined) {
+    env.SDKCONFIG = sdkconfig.value;
   }
-  const defaults = defines.find((define) => define.key === "SDKCONFIG_DEFAULTS")
-    ?.value;
-  if (defaults) {
-    env.SDKCONFIG_DEFAULTS = defaults;
+  const defaults = defines.find(
+    (define) => define.key === "SDKCONFIG_DEFAULTS"
+  );
+  if (defaults !== undefined) {
+    env.SDKCONFIG_DEFAULTS = defaults.value;
   }
 }
