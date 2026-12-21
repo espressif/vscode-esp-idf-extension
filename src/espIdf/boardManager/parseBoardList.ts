@@ -122,7 +122,10 @@ function boardSelector(
   if (sharesLocation) {
     return String(entry.index);
   }
-  return boardDirectorySelector(entry.location, entry.name);
+  return (
+    boardDirectorySelector(entry.location, entry.source, entry.name) ??
+    String(entry.index)
+  );
 }
 
 function qualifiedSelector(entry: ListedBoard): string | undefined {
@@ -132,11 +135,28 @@ function qualifiedSelector(entry: ListedBoard): string | undefined {
   return `${entry.source}/${entry.name}`;
 }
 
-function boardDirectorySelector(location: string, name: string): string {
+/**
+ * Customer sources are `<root-basename>` or `<root-basename>/<relative-parent>`.
+ * The parenthetical location is only the root, so the relative parent is
+ * inserted before the board name. A mismatch falls back to the printed index.
+ */
+function boardDirectorySelector(
+  location: string,
+  source: string | undefined,
+  name: string
+): string | undefined {
   const trimmed = location.trim().replace(/[\\/]+$/, "");
   const separator =
     trimmed.includes("\\") && !trimmed.includes("/") ? "\\" : "/";
-  return `${trimmed}${separator}${name}`;
+  const locationName = trimmed.split(/[\\/]/).pop();
+  if (!source || !locationName) {
+    return undefined;
+  }
+  const sourceParts = source.split("/").filter((part) => part.length > 0);
+  if (sourceParts.length === 0 || sourceParts[0] !== locationName) {
+    return undefined;
+  }
+  return [trimmed, ...sourceParts.slice(1), name].join(separator);
 }
 
 function groupSource(

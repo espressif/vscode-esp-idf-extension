@@ -154,11 +154,7 @@ function expandCacheVariableString(
   // the whole value would collapse every entry after the first.
   if (isPathListCacheVariable(key, type) && substituted.includes(";")) {
     return splitCMakeList(substituted)
-      .map((entry) =>
-        entry.startsWith("[")
-          ? entry
-          : resolveRelativePresetPath(entry, workspaceFolder)
-      )
+      .map((entry) => resolveRelativePresetPath(entry, workspaceFolder))
       .join(";");
   }
   return resolveRelativePresetPath(substituted, workspaceFolder);

@@ -232,6 +232,27 @@ function inheritedBuildJobsOverride(
 }
 
 /**
+ * An explicit value at this scope replaces the parent, including `""` and `[]`.
+ * Otherwise the nearest parent value is kept. `idf.cmakeDefines` replaces the
+ * parent map, so each legacy key has to be copied on its own.
+ */
+function settingForSnapshot(
+  snapshot: LegacySnapshot,
+  snapshots: LegacySnapshot[],
+  key: "sdkconfigFilePath" | "sdkconfigDefaults" | "cmakeCompilerArgs"
+): unknown {
+  if (snapshot[key] !== undefined) {
+    return snapshot[key];
+  }
+  for (const parent of parentSnapshots(snapshot, snapshots)) {
+    if (parent[key] !== undefined) {
+      return parent[key];
+    }
+  }
+  return undefined;
+}
+
+/**
  * Explicit compiler args at this scope replace the inherited array, including
  * an empty array. A scope that only sets sdkconfig still keeps the inherited
  * `-D` entries, because its `idf.cmakeDefines` object replaces the parent one.
@@ -249,12 +270,7 @@ function compilerArgsForSnapshot(
   ) {
     return undefined;
   }
-  for (const parent of parentSnapshots(snapshot, snapshots)) {
-    if (parent.cmakeCompilerArgs !== undefined) {
-      return parent.cmakeCompilerArgs;
-    }
-  }
-  return undefined;
+  return settingForSnapshot(snapshot, snapshots, "cmakeCompilerArgs");
 }
 
 function isExplicitEmptySdkconfig(snapshot: LegacySnapshot): boolean {
@@ -283,8 +299,16 @@ async function migrateSnapshot(
 
   if (hasLegacyDefines) {
     const defines = legacySettingsToCmakeDefines({
-      sdkconfigFilePath: snapshot.sdkconfigFilePath,
-      sdkconfigDefaults: snapshot.sdkconfigDefaults,
+      sdkconfigFilePath: settingForSnapshot(
+        snapshot,
+        snapshots,
+        "sdkconfigFilePath"
+      ),
+      sdkconfigDefaults: settingForSnapshot(
+        snapshot,
+        snapshots,
+        "sdkconfigDefaults"
+      ),
       cmakeCompilerArgs: compilerArgsForSnapshot(snapshot, snapshots),
     });
     const existingDefines = explicitValue(
@@ -416,7 +440,9 @@ async function snapshotLegacyBuildSettings(
   let workspaceChanged = false;
   for (const snapshot of snapshots) {
     const backup =
-      snapshot.scope.property === "globalValue" ? globalBackup : workspaceBackup;
+      snapshot.scope.property === "globalValue"
+        ? globalBackup
+        : workspaceBackup;
     const bucket = backupBucket(backup, snapshot.scope);
     const values: { [key: string]: unknown } = {
       "idf.sdkconfigFilePath": snapshot.sdkconfigFilePath,

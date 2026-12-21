@@ -36,6 +36,7 @@ import {
   readConfigAssignment,
   resolveIdfTarget,
 } from "../../espIdf/boardManager/defaults";
+import { cmakeDefinesReplacingTarget } from "../../espIdf/boardManager/cmakeTarget";
 
 suite("board manager", () => {
   suite("parseBoardList", () => {
@@ -165,6 +166,38 @@ suite("board manager", () => {
       );
     });
 
+    test("keeps the source relative parent in a colliding custom board path", () => {
+      const output = [
+        "Customer Boards:",
+        " vendor/esp32 (../col1/vendor):",
+        "  [46] dup_board",
+        " vendor/esp32 (../col2/vendor):",
+        "  [47] dup_board",
+        "",
+      ].join("\n");
+
+      assert.deepStrictEqual(
+        parseBoardList(output).map((board) => board.selector),
+        ["../col1/vendor/esp32/dup_board", "../col2/vendor/esp32/dup_board"]
+      );
+    });
+
+    test("uses the index when the source and board path cannot be joined", () => {
+      const output = [
+        "Customer Boards:",
+        " vendor/esp32 (../col1/other):",
+        "  [46] dup_board",
+        " vendor/esp32 (../col2/other):",
+        "  [47] dup_board",
+        "",
+      ].join("\n");
+
+      assert.deepStrictEqual(
+        parseBoardList(output).map((board) => board.selector),
+        ["46", "47"]
+      );
+    });
+
     test("uses the index when a repeated source has no path", () => {
       const output = [
         " boards:",
@@ -177,6 +210,44 @@ suite("board manager", () => {
       assert.deepStrictEqual(
         parseBoardList(output).map((board) => board.selector),
         ["4", "5"]
+      );
+    });
+  });
+
+  suite("cmakeDefines IDF_TARGET", () => {
+    test("replaces a conflicting IDF_TARGET and keeps the other entries", () => {
+      assert.deepStrictEqual(
+        cmakeDefinesReplacingTarget(
+          {
+            SDKCONFIG: "sdkconfig.prod",
+            IDF_TARGET: "esp32",
+            FOO: { value: "OFF", type: "BOOL" },
+          },
+          "esp32s3"
+        ),
+        {
+          SDKCONFIG: "sdkconfig.prod",
+          IDF_TARGET: "esp32s3",
+          FOO: { value: "OFF", type: "BOOL" },
+        }
+      );
+    });
+
+    test("keeps a typed IDF_TARGET type and skips a matching chip", () => {
+      assert.deepStrictEqual(
+        cmakeDefinesReplacingTarget(
+          { IDF_TARGET: { value: "esp32", type: "STRING" } },
+          "esp32c3"
+        ),
+        { IDF_TARGET: { value: "esp32c3", type: "STRING" } }
+      );
+      assert.strictEqual(
+        cmakeDefinesReplacingTarget({ IDF_TARGET: "esp32c3" }, "esp32c3"),
+        undefined
+      );
+      assert.strictEqual(
+        cmakeDefinesReplacingTarget({ SDKCONFIG: "sdkconfig" }, "esp32c3"),
+        undefined
       );
     });
   });

@@ -56,6 +56,7 @@ import {
   projectProvidesBoardManager,
 } from "./manifest";
 import { readBoardManagerDefaultsValue } from "./defaults";
+import { cmakeDefinesReplacingTarget } from "./cmakeTarget";
 import {
   boardPickDescription,
   BoardListEntry,
@@ -225,7 +226,9 @@ async function cleanGeneratedCode() {
         return;
       }
       await runBmgr(context.project, ["-x"], cancelToken);
-      updateBoardStatusBarItem(context.project);
+      if (selectedFolderMatches(context)) {
+        updateBoardStatusBarItem(context.project);
+      }
       Logger.infoNotify(l10n.t("Cleaned ESP Board Manager generated code."));
     }
   );
@@ -468,7 +471,9 @@ async function selectCustomBoardPaths() {
   );
 }
 
-function folderCustomExtraVars(folder: WorkspaceFolder): {
+function folderCustomExtraVars(
+  folder: WorkspaceFolder
+): {
   [key: string]: string;
 } {
   const inspected = getIdfConfigurationSource().inspectScoped?.(
@@ -510,6 +515,7 @@ async function syncSelectedBoardTarget(context: BoardManagerContext) {
     );
   }
   if (!context.selectedPreset) {
+    await syncCmakeDefineTarget(context, chip);
     return;
   }
   const committed = await updateCurrentProfileIdfTarget(
@@ -524,6 +530,79 @@ async function syncSelectedBoardTarget(context: BoardManagerContext) {
       )
     );
   }
+}
+
+function nearestCmakeDefines(
+  folder: WorkspaceFolder
+):
+  | {
+      defines: { [key: string]: unknown };
+      target: ConfigurationTarget;
+    }
+  | undefined {
+  const inspected = getIdfConfigurationSource().inspectScoped?.(
+    folder,
+    "idf.cmakeDefines"
+  );
+  if (!inspected) {
+    return undefined;
+  }
+  const candidates: Array<{
+    value: unknown;
+    target: ConfigurationTarget;
+  }> = [
+    {
+      value: inspected.workspaceFolderValue,
+      target: ConfigurationTarget.WorkspaceFolder,
+    },
+    {
+      value: inspected.workspaceValue,
+      target: ConfigurationTarget.Workspace,
+    },
+    {
+      value: inspected.globalValue,
+      target: ConfigurationTarget.Global,
+    },
+  ];
+  for (const candidate of candidates) {
+    if (candidate.value === undefined) {
+      continue;
+    }
+    if (
+      candidate.value &&
+      typeof candidate.value === "object" &&
+      !Array.isArray(candidate.value)
+    ) {
+      return {
+        defines: candidate.value as { [key: string]: unknown },
+        target: candidate.target,
+      };
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+async function syncCmakeDefineTarget(
+  context: BoardManagerContext,
+  chip: string
+) {
+  const nearest = nearestCmakeDefines(context.folder);
+  if (!nearest) {
+    return;
+  }
+  const next = cmakeDefinesReplacingTarget(nearest.defines, chip);
+  if (!next) {
+    return;
+  }
+  await writeParameter(
+    "idf.cmakeDefines",
+    next,
+    nearest.target,
+    nearest.target === ConfigurationTarget.WorkspaceFolder
+      ? context.folder
+      : undefined
+  );
 }
 
 function requirePython(): string {

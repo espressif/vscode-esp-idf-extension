@@ -133,6 +133,7 @@
   "param.buildPath": "Nombre del directorio de construcción de CMake",
   "param.cmakeDefines": "Entradas de caché de CMake que se pasan a idf.py como -DKEY=VALUE. SDKCONFIG y SDKCONFIG_DEFAULTS van aquí. idf.py define el generador, Python y ESP_PLATFORM.",
   "param.cmakeDefines.value": "Valor de la variable de caché de CMake",
+  "param.cmakeDefines.type": "Tipo de variable de caché de CMake, como BOOL, PATH o FILEPATH",
   "param.coveredDarkTheme": "Color de fondo para líneas cubiertas en tema oscuro para Cobertura de ESP-IDF.",
   "param.coveredLightTheme": "Color de fondo para líneas cubiertas en tema claro para Cobertura de ESP-IDF.",
   "param.customTask": "Tarea personalizada",

@@ -563,6 +563,84 @@ suite("migrateLegacyBuildSettings", () => {
     ]);
   });
 
+  test("workspace sdkconfig path keeps inherited defaults", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigDefaults": {
+        globalValue: ["sdkconfig.defaults"],
+      },
+      "idf.sdkconfigFilePath": {
+        globalValue: "sdkconfig.user",
+        workspaceValue: "sdkconfig.ws",
+      },
+    });
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.Workspace
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: {
+          SDKCONFIG: "sdkconfig.ws",
+          SDKCONFIG_DEFAULTS: "sdkconfig.defaults",
+        },
+        target: ConfigurationTarget.Workspace,
+      }
+    );
+  });
+
+  test("workspace compiler args keep inherited sdkconfig defaults", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigDefaults": {
+        globalValue: ["sdkconfig.defaults"],
+      },
+      "idf.cmakeCompilerArgs": {
+        workspaceValue: ["-DFOO=bar"],
+      },
+    });
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.Workspace
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: {
+          SDKCONFIG_DEFAULTS: "sdkconfig.defaults",
+          FOO: "bar",
+        },
+        target: ConfigurationTarget.Workspace,
+      }
+    );
+  });
+
+  test("explicit empty sdkconfig defaults do not inherit", async () => {
+    const updates = await runWith({
+      "idf.sdkconfigDefaults": {
+        globalValue: ["sdkconfig.defaults"],
+        workspaceValue: [],
+      },
+      "idf.sdkconfigFilePath": { workspaceValue: "sdkconfig.ws" },
+    });
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.Workspace
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "sdkconfig.ws" },
+        target: ConfigurationTarget.Workspace,
+      }
+    );
+  });
+
   test("explicit empty compiler args suppress inherited ones", async () => {
     const updates = await runWith({
       "idf.cmakeCompilerArgs": {

@@ -911,8 +911,30 @@
             "description": "%param.cmakeDefines%",
             "scope": "resource",
             "additionalProperties": {
-              "type": "string",
-              "description": "%param.cmakeDefines.value%"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "%param.cmakeDefines.value%"
+                },
+                {
+                  "type": "object",
+                  "description": "%param.cmakeDefines.value%",
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "description": "%param.cmakeDefines.value%"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "%param.cmakeDefines.type%"
+                    }
+                  }
+                }
+              ]
             }
           },
           "idf.buildJobs": {

@@ -132,6 +132,10 @@ export async function updateCurrentProjectConfiguration(
   );
   await writePresetsDocument(target.filePath, target.document);
 
+  if (!activePresetStillSelected(workspaceFolder, selectedConfig)) {
+    return true;
+  }
+
   let resolvedPresets: { [key: string]: ConfigurePreset } = {};
   try {
     resolvedPresets = await getProjectConfigurationElements(
@@ -145,11 +149,32 @@ export async function updateCurrentProjectConfiguration(
       "updateCurrentProjectConfiguration project-conf"
     );
   }
+  if (!activePresetStillSelected(workspaceFolder, selectedConfig)) {
+    return true;
+  }
   ESP.ProjectConfiguration.store.set(
     selectedConfig,
     resolvedPresets[selectedConfig] ?? updatedPreset
   );
   return true;
+}
+
+function activePresetStillSelected(
+  workspaceFolder: Uri,
+  selectedConfig: string
+): boolean {
+  try {
+    const selected = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
+    if (selected.uri.fsPath !== workspaceFolder.fsPath) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  const current = ESP.ProjectConfiguration.store?.get<string>(
+    ESP.ProjectConfiguration.SELECTED_CONFIG
+  );
+  return current === selectedConfig;
 }
 
 /**

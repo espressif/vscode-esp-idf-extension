@@ -677,7 +677,7 @@ suite("typed configure preset cache variables", () => {
       type: "PATH",
       value: [
         "/opt/with\\;semi",
-        "[sdk;dir]",
+        join(workspace.fsPath, "[sdk;dir]"),
         join(workspace.fsPath, "relative"),
       ].join(";"),
     });

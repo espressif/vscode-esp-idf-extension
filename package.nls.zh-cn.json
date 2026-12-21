@@ -133,6 +133,7 @@
   "param.buildPath": "CMake 构建目录的名称",
   "param.cmakeDefines": "传给 idf.py 的 CMake 缓存项，形式为 -DKEY=VALUE。SDKCONFIG 和 SDKCONFIG_DEFAULTS 写在这里。生成器、Python 和 ESP_PLATFORM 由 idf.py 自己设置。",
   "param.cmakeDefines.value": "CMake 缓存变量值",
+  "param.cmakeDefines.type": "CMake 缓存变量类型，例如 BOOL、PATH 或 FILEPATH",
   "param.coveredDarkTheme": "深色主题下 ESP-IDF 覆盖率报告中覆盖行的背景颜色",
   "param.coveredLightTheme": "浅色主题下 ESP-IDF 覆盖率报告中覆盖行的背景颜色",
   "param.customTask": "自定义任务",
