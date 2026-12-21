@@ -43,10 +43,11 @@ export function updateCurrentIdfEnvVar(name: string, value: string): void {
     case "IDF_PYTHON_ENV_PATH":
       break;
     case "SDKCONFIG":
+    case "SDKCONFIG_DEFAULTS":
       if (value === "") {
-        delete currentEnvVars.SDKCONFIG;
+        delete currentEnvVars[name];
       } else {
-        currentEnvVars.SDKCONFIG = value;
+        currentEnvVars[name] = value;
       }
       break;
     case "IDF_COMPONENT_MANAGER":

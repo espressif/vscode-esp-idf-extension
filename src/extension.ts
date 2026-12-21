@@ -16,6 +16,7 @@
 import { ConfserverProcess } from "./espIdf/menuconfig/confserver/confServerProcess";
 import { readParameter } from "./configuration/idf";
 import { migrateLegacyWinPortAndBuildPathSettings } from "./configuration/migrateWinSettings";
+import { migrateLegacyBuildSettings } from "./configuration/migrateBuildSettings";
 import { resetIdfConfigurationSource } from "./configuration/idfConfigurationSource";
 import { Logger } from "./common/logger";
 import { OutputChannel } from "./common/outputChannel";
@@ -102,6 +103,7 @@ export async function activate(context: ExtensionContext) {
   resetIdfConfigurationSource();
   ESP.GlobalConfiguration.store = ExtensionConfigStore.init(context);
   await migrateLegacyWinPortAndBuildPathSettings(context);
+  await migrateLegacyBuildSettings(context);
   ESP.ProjectConfiguration.store = ProjectConfigStore.init(context);
 
   context.environmentVariableCollection.clear();

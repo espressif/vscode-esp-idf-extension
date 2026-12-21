@@ -29,6 +29,7 @@ import {
   updateOpenOcdAdapterStatusBarItem,
 } from "../statusBar";
 import { readParameter } from "../configuration/idf";
+import { applySdkconfigEnv, readCMakeDefines } from "../build/readCmakeDefines";
 import {
   getIdfTargetFromSdkconfig,
   setCCppPropertiesJsonCompileCommands,
@@ -51,8 +52,7 @@ import { refreshCurrentIdfConfiguration } from "./prepareEnv";
 export function registerOnDidChangeConfiguration(context: ExtensionContext) {
   context.subscriptions.push(
     workspace.onDidChangeConfiguration(async (e) => {
-      const prevWorkspaceFolderStr =
-        ESP.GlobalConfiguration.store.getSelectedWorkspaceFolderUri();
+      const prevWorkspaceFolderStr = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolderUri();
       const prevWorkspaceFolder = workspace.getWorkspaceFolder(
         Uri.parse(prevWorkspaceFolderStr)
       );
@@ -170,13 +170,23 @@ export function registerOnDidChangeConfiguration(context: ExtensionContext) {
         coverageRendererSettingsAffected(e, prevWorkspaceFolder?.uri)
       ) {
         espIdfCoverageRenderer.refreshOptionsFromWorkspace();
-      } else if (e.affectsConfiguration("idf.sdkconfigFilePath")) {
-        const sdkconfigFilePath = readParameter(
-          "idf.sdkconfigFilePath",
-          prevWorkspaceFolder
-        ) as string;
-        if (sdkconfigFilePath) {
-          updateCurrentIdfEnvVar("SDKCONFIG", sdkconfigFilePath);
+      } else if (
+        e.affectsConfiguration("idf.cmakeDefines") ||
+        e.affectsConfiguration("idf.sdkconfigFilePath") ||
+        e.affectsConfiguration("idf.sdkconfigDefaults") ||
+        e.affectsConfiguration("idf.cmakeCompilerArgs")
+      ) {
+        const refreshed = prevWorkspaceFolder
+          ? await refreshCurrentIdfConfiguration(prevWorkspaceFolder)
+          : false;
+        if (!refreshed) {
+          const envUpdate: NodeJS.ProcessEnv = {};
+          applySdkconfigEnv(envUpdate, readCMakeDefines(prevWorkspaceFolder));
+          updateCurrentIdfEnvVar("SDKCONFIG", envUpdate.SDKCONFIG ?? "");
+          updateCurrentIdfEnvVar(
+            "SDKCONFIG_DEFAULTS",
+            envUpdate.SDKCONFIG_DEFAULTS ?? ""
+          );
         }
       } else if (e.affectsConfiguration("idf.enableIdfComponentManager")) {
         const enableIdfComponentManager = readParameter(
