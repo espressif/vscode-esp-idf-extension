@@ -25,8 +25,8 @@ export const setTargetErrorPresentation = {
     outputChannel,
   },
   idfTaskInProgress: {
-    userMessage: "Wait for ESP-IDF set target to finish.",
-    logMessage: "Attempted to start set target while set target is in progress.",
+    userMessage: "Wait for ESP-IDF {taskName} to finish.",
+    logMessage: "Attempted to start set target while {taskName} is in progress.",
     actions: [],
     outputChannel,
   },

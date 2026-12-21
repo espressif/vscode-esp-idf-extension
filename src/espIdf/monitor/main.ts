@@ -19,6 +19,7 @@ import { interruptMonitorWithDelay } from "./interruptMonitorWithDelay";
 import { Uri, WorkspaceFolder } from "vscode";
 import { loadMonitorLaunchConfig } from "./launchConfig";
 import { IDFMonitor } from "./terminal";
+import { CleanSession } from "../../clean/cleanSession";
 import { readParameter } from "../../configuration/idf";
 import { isFlashEncryptionEnabled } from "../../flash/verify/flashEncryption";
 import { getConfigValueFromSDKConfig } from "../../configuration/workspace";
@@ -33,6 +34,9 @@ export async function monitorMain(
   workspaceFolder: WorkspaceFolder,
   noResetMonitor?: boolean
 ) {
+  if (CleanSession.isActive) {
+    IDFMonitor.throwBlockedByFullClean();
+  }
   await interruptMonitorWithDelay(workspaceFolder.uri);
   const noReset =
     typeof noResetMonitor !== "undefined"

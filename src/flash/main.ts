@@ -70,6 +70,9 @@ export async function flashMain(
   partitionToUse?: ESP.PartitionType,
   forceFullImage = false
 ): Promise<CustomExecutionTaskResult> {
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(IdfTaskName.FullClean);
+  }
   const wsFolder =
     workspace.getWorkspaceFolder(workspaceFolderUri) ??
     ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
@@ -82,6 +85,9 @@ export async function flashMain(
   };
 
   try {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     await interruptMonitorWithDelay(workspaceFolderUri);
 
     if (encryptPartitions) {

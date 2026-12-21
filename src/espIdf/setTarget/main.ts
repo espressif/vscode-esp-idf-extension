@@ -42,6 +42,7 @@ import { setTargetInIDF } from "./setTargetInIdf";
 import { updateCurrentProfileIdfTarget } from "../../project-conf";
 import { updateOpenOcdAdapterStatusBarItem } from "../../statusBar";
 import { setTargetErrorPresentation } from "./setTargetErrorPresentation";
+import { CleanSession } from "../../clean/cleanSession";
 
 export let isSettingIDFTarget = false;
 
@@ -69,6 +70,12 @@ export async function setIdfTarget(
   const configurationTarget = ConfigurationTarget.WorkspaceFolder;
   if (!workspaceFolder) {
     return;
+  }
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(
+      IdfTaskName.FullClean,
+      setTargetErrorPresentation.idfTaskInProgress
+    );
   }
   if (isSettingIDFTarget) {
     throw idfTaskInProgress(

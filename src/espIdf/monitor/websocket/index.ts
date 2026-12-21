@@ -70,10 +70,16 @@ export async function startWithWebSocket(
   wsServer
     .on("started", async () => {
       try {
-        IDFMonitor.updateConfiguration(monitorConfigResult.config);
+        if (IdfMonitorWebSocketServer !== wsServer) {
+          return;
+        }
         await interruptMonitorWithDelay(
           monitorConfigResult.config.workspaceFolder.uri
         );
+        if (IdfMonitorWebSocketServer !== wsServer) {
+          return;
+        }
+        IDFMonitor.updateConfiguration(monitorConfigResult.config);
         await IDFMonitor.start();
       } catch (err) {
         wsServer.close();

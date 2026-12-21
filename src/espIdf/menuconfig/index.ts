@@ -28,6 +28,8 @@ import { createClassicMenuconfig } from "./classicTerminal";
 import { addMenuConfigFileWatchers } from "./fileWatchers";
 import { saveDefSdkconfig } from "./saveDefConfig";
 import { ESP } from "../../config";
+import { CleanSession } from "../../clean/cleanSession";
+import { idfTaskInProgress, IdfTaskName } from "../../common/error/knownError";
 
 function registerMenuconfigCommand(
   context: ExtensionContext,
@@ -41,10 +43,16 @@ function registerMenuconfigCommand(
 
 export function registerMenuconfigCommands(context: ExtensionContext) {
   registerMenuconfigCommand(context, "espIdf.menuconfig.start", async () => {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     await withProgressWrapper(
       [openFolderCheck],
       "ESP-IDF: SDK Configuration Editor",
       async (_progress, cancelToken) => {
+        if (CleanSession.isActive) {
+          throw idfTaskInProgress(IdfTaskName.FullClean);
+        }
         if (ConfserverProcess.exists()) {
           ConfserverProcess.loadExistingInstance();
           return;
