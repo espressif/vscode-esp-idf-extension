@@ -66,7 +66,7 @@ export class IDFMonitor {
   public static config: MonitorConfig;
   public static terminal: Terminal | undefined;
 
-  private static throwBlockedByFullClean(): never {
+  static throwBlockedByFullClean(): never {
     throw idfTaskInProgress(IdfTaskName.FullClean, {
       severity: ErrorSeverity.Warning,
       userMessage:
@@ -140,8 +140,11 @@ export class IDFMonitor {
       await new Promise((resolve) =>
         setTimeout(resolve, sequence.delayMsAfterFirstLine)
       );
-      if (CleanSession.isActive || IDFMonitor.terminal !== terminal) {
+      if (CleanSession.isActive) {
         IDFMonitor.throwBlockedByFullClean();
+      }
+      if (IDFMonitor.terminal !== terminal) {
+        return terminal;
       }
     }
     for (let i = 1; i < sequence.texts.length; i++) {
@@ -168,7 +171,10 @@ export class IDFMonitor {
     }
   }
 
-  static async disposeAndWait(timeoutMs: number): Promise<boolean> {
+  static async disposeAndWait(
+    timeoutMs: number,
+    forceCloseTimeoutMs: number = timeoutMs
+  ): Promise<boolean> {
     const terminal = IDFMonitor.terminal;
     if (!terminal) {
       return true;
@@ -190,7 +196,7 @@ export class IDFMonitor {
       });
       timer = setTimeout(() => {
         terminal.dispose();
-        timer = setTimeout(() => finish(false), timeoutMs);
+        timer = setTimeout(() => finish(false), forceCloseTimeoutMs);
       }, timeoutMs);
     });
     await IDFMonitor.dispose();

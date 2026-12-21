@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-import { ExtensionContext, l10n } from "vscode";
+import { ExtensionContext, l10n, Uri } from "vscode";
 import { registerIDFCommand } from "../common/registerCommand";
 import { openFolderCheck, PreCheck } from "../common/PreCheck";
 import { readParameter } from "../configuration/idf";
@@ -24,10 +24,12 @@ import { getIdfBuildPath } from "../configuration/workspace";
 import { canAccessFile, dirExistPromise } from "../utils";
 import { Logger } from "../common/logger";
 import { ConfserverProcess } from "../espIdf/menuconfig/confserver/confServerProcess";
-import { join } from "path";
+import { isAbsolute, join, relative, resolve } from "path";
 import { constants } from "fs/promises";
 import { FlashSession } from "../flash/shared/flashSession";
 import { BuildSession } from "../build/buildSession";
+import { EraseFlashSession } from "../eraseFlash/eraseFlashSession";
+import { isSettingIDFTarget } from "../espIdf/setTarget/main";
 import { pathExists } from "fs-extra";
 import { ESP } from "../config";
 import {
@@ -43,6 +45,46 @@ import { CleanSession } from "./cleanSession";
 
 const MONITOR_CLOSE_TIMEOUT_MS = 3000;
 const CONFSERVER_CLOSE_TIMEOUT_MS = 3000;
+
+function normalizeFsPath(fsPath: string): string {
+  const resolved = resolve(fsPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isSameOrChildPath(parentPath: string, candidatePath: string): boolean {
+  const rel = relative(
+    normalizeFsPath(parentPath),
+    normalizeFsPath(candidatePath)
+  );
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+export function shouldCloseMonitorForClean(
+  workspaceUri: Uri,
+  buildDir: string
+): boolean {
+  if (!IDFMonitor.terminal) {
+    return false;
+  }
+  const monitorConfig = IDFMonitor.config;
+  if (!monitorConfig) {
+    return true;
+  }
+  if (
+    monitorConfig.workspaceFolder &&
+    normalizeFsPath(monitorConfig.workspaceFolder.uri.fsPath) ===
+      normalizeFsPath(workspaceUri.fsPath)
+  ) {
+    return true;
+  }
+  if (
+    monitorConfig.elfFilePath &&
+    isSameOrChildPath(buildDir, monitorConfig.elfFilePath)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function registerFullCleanCmd(context: ExtensionContext) {
   registerIDFCommand(context, "espIdf.fullClean", async () => {
@@ -68,9 +110,15 @@ export function registerFullCleanCmd(context: ExtensionContext) {
       if (FlashSession.isActive) {
         throw idfTaskInProgress(IdfTaskName.Flash);
       }
+      if (EraseFlashSession.isActive) {
+        throw idfTaskInProgress(IdfTaskName.EraseFlash);
+      }
+      if (isSettingIDFTarget) {
+        throw idfTaskInProgress(IdfTaskName.SetTarget);
+      }
       const session = CleanSession.acquire();
       try {
-        if (IDFMonitor.terminal) {
+        if (shouldCloseMonitorForClean(selectWorkspaceFolder.uri, buildDir)) {
           Logger.info(
             l10n.t(
               "Trying to delete the build folder. Closing the ESP-IDF Monitor..."

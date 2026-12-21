@@ -17,8 +17,11 @@
  */
 
 import { ChildProcess, spawn } from "child_process";
-import treeKill from "tree-kill";
-import { waitForProcessExit } from "../../../common/processExit";
+import treeKill = require("tree-kill");
+import {
+  hasProcessExited,
+  waitForProcessExit,
+} from "../../../common/processExit";
 import { EventEmitter } from "events";
 import { Logger } from "../../../common/logger";
 import { OutputChannel } from "../../../common/outputChannel";
@@ -26,7 +29,10 @@ import { handleError } from "../../../common/error/handler";
 import {
   confserverProcessFailed,
   confserverProtocolError,
+  idfTaskInProgress,
+  IdfTaskName,
 } from "../../../common/error/knownError";
+import { CleanSession } from "../../../clean/cleanSession";
 import { appendBoundedFromEnd } from "../../../common/error/openTaskFailedChat";
 import { KconfigMenuLoader } from "../kconfigMenus/loader";
 import { Menu } from "../Menu";
@@ -67,8 +73,11 @@ function killConfserverProcess(
   proc: ChildProcess,
   signal: "SIGTERM" | "SIGKILL"
 ): void {
+  if (hasProcessExited(proc)) {
+    return;
+  }
   if (proc.pid !== undefined) {
-    treeKill(proc.pid, signal);
+    treeKill(proc.pid, signal, () => {});
     return;
   }
   proc.kill(signal);
@@ -97,6 +106,9 @@ function firstNonEmptyLine(
 
 export class ConfserverProcess {
   public static async initWithProgress(workspace: Uri, extensionPath: string) {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     if (!this.exists()) {
       const notificationMode = readParameter(
         "idf.notificationMode",
@@ -128,9 +140,15 @@ export class ConfserverProcess {
   }
 
   public static async init(workspaceFolder: Uri, extensionPath: string) {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     const modifiedEnv = getCurrentIdfConfiguration();
     if (!ConfserverProcess.instance) {
       const pythonBinPath = await resolvePythonForIdfPy();
+      if (CleanSession.isActive) {
+        throw idfTaskInProgress(IdfTaskName.FullClean);
+      }
       ConfserverProcess.instance = new ConfserverProcess(
         workspaceFolder,
         extensionPath,
@@ -385,7 +403,9 @@ export class ConfserverProcess {
     if (ConfserverProcess.instance) {
       ConfserverProcess.instance.clearProtocolErrorNotify();
       ConfserverProcess.instance.failPendingInit(
-        new Error("SDK Configuration editor process was stopped.")
+        CleanSession.isActive
+          ? idfTaskInProgress(IdfTaskName.FullClean)
+          : new Error("SDK Configuration editor process was stopped.")
       );
       const proc = ConfserverProcess.instance.confServerProcess;
       if (proc) {
@@ -532,6 +552,9 @@ export class ConfserverProcess {
     try {
       const configLoader = new KconfigMenuLoader(this.workspaceFolder);
       const configObjects = await configLoader.initMenuconfigServer();
+      if (this.valuesLoadSettled || ConfserverProcess.instance !== this) {
+        return;
+      }
       const { menus, parsed } = ConfserverProcess.applyConfserverJsonToMenus(
         configObjects,
         values
@@ -542,9 +565,6 @@ export class ConfserverProcess {
         ConfserverProcess.confserverVersion = parsed.version;
       }
 
-      if (this.valuesLoadSettled) {
-        return;
-      }
       this.succeedInit();
       MenuConfigPanel.createOrShow(
         this.extensionPath,
@@ -553,7 +573,9 @@ export class ConfserverProcess {
       );
     } catch (error) {
       this.failPendingInit(error);
-      ConfserverProcess.dispose();
+      if (ConfserverProcess.instance === this) {
+        ConfserverProcess.dispose();
+      }
     }
   }
 
@@ -680,7 +702,9 @@ export class ConfserverProcess {
           { outputChannel: "SDK Configuration Editor" }
         );
       }
-      ConfserverProcess.dispose();
+      if (ConfserverProcess.instance === this) {
+        ConfserverProcess.dispose();
+      }
     });
     this.confServerProcess?.on("exit", (code, signal) => {
       const error = confserverProcessFailed("runtime", {
@@ -706,7 +730,9 @@ export class ConfserverProcess {
           { outputChannel: "SDK Configuration Editor" }
         );
       }
-      ConfserverProcess.dispose();
+      if (ConfserverProcess.instance === this) {
+        ConfserverProcess.dispose();
+      }
     });
   }
 

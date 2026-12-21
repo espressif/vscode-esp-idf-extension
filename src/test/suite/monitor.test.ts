@@ -24,8 +24,14 @@ import {
   isKnownError,
 } from "../../common/error/knownError";
 import { resolveKnownErrorUserMessage } from "../../common/error/resolve";
-import { IDFMonitor } from "../../espIdf/monitor/terminal";
-import { Terminal, window } from "vscode";
+import { CleanSession } from "../../clean/cleanSession";
+import { ESP } from "../../config";
+import { getUserShell, IDFMonitor } from "../../espIdf/monitor/terminal";
+import { MonitorConfig } from "../../espIdf/monitor/types";
+import { ProjectConfigStore } from "../../project-conf";
+import { createMockMemento } from "../mockUtils";
+import { resolve } from "path";
+import { ExtensionContext, Terminal, Uri, window } from "vscode";
 
 const baseUnquotedInput = {
   port: "COM1",
@@ -290,7 +296,7 @@ suite("IDFMonitor.disposeAndWait", function () {
       }
     });
     try {
-      assert.strictEqual(await IDFMonitor.disposeAndWait(500), true);
+      assert.strictEqual(await IDFMonitor.disposeAndWait(300, 5000), true);
       assert.strictEqual(closeEventSeen, true);
       assert.strictEqual(IDFMonitor.terminal, undefined);
     } finally {
@@ -309,5 +315,123 @@ suite("IDFMonitor.disposeAndWait", function () {
     assert.strictEqual(await IDFMonitor.disposeAndWait(100), false);
     assert.strictEqual(disposed, true);
     assert.strictEqual(IDFMonitor.terminal, undefined);
+  });
+
+  test("does not report full clean in progress when terminal closes during PowerShell startup delay", async function () {
+    const shell = getUserShell();
+    if (shell !== "powershell" && shell !== "pwsh") {
+      this.skip();
+    }
+    const prevConfig = IDFMonitor.config;
+    const prevStore = ESP.ProjectConfiguration.store;
+    const extRoot = resolve(__dirname, "..", "..", "..");
+    ESP.ProjectConfiguration.store = ProjectConfigStore.resetForTests({
+      extensionPath: extRoot,
+      asAbsolutePath: (rel: string) => resolve(extRoot, rel),
+      workspaceState: createMockMemento(),
+      globalState: createMockMemento(),
+    } as ExtensionContext);
+    ESP.ProjectConfiguration.store.set(
+      ESP.ProjectConfiguration.CURRENT_IDF_CONFIGURATION,
+      { IDF_PATH: "/idf" }
+    );
+    const sentLines: string[] = [];
+    const fakeTerminal = ({
+      show: () => undefined,
+      sendText: (text: string) => {
+        sentLines.push(text);
+        IDFMonitor.terminal = undefined;
+      },
+      dispose: () => undefined,
+    } as unknown) as Terminal;
+    IDFMonitor.terminal = fakeTerminal;
+    IDFMonitor.updateConfiguration({
+      port: "COM1",
+      baudRate: "115200",
+      pythonBinPath: "python",
+      idfTarget: "esp32",
+      idfMonitorToolPath: "/idf/tools/idf_monitor.py",
+      idfVersion: "5.3.0",
+      noReset: false,
+      enableTimestamps: false,
+      customTimestampFormat: "",
+      elfFilePath: "/proj/build/app.elf",
+      workspaceFolder: { uri: Uri.file("/proj"), name: "proj", index: 0 },
+      toolchainPrefix: "xtensa-esp32-elf-",
+      shellPath: "",
+      shellExecutableArgs: [],
+    } as MonitorConfig);
+
+    try {
+      await assert.doesNotReject(() => IDFMonitor.start());
+      assert.strictEqual(sentLines.length, 1);
+    } finally {
+      CleanSession.endActiveForTests();
+      IDFMonitor.terminal = undefined;
+      IDFMonitor.config = prevConfig;
+      ESP.ProjectConfiguration.store = prevStore;
+    }
+  });
+
+  test("rejects with full clean in progress when CleanSession starts during PowerShell startup delay", async function () {
+    const shell = getUserShell();
+    if (shell !== "powershell" && shell !== "pwsh") {
+      this.skip();
+    }
+    const prevConfig = IDFMonitor.config;
+    const prevStore = ESP.ProjectConfiguration.store;
+    const extRoot = resolve(__dirname, "..", "..", "..");
+    ESP.ProjectConfiguration.store = ProjectConfigStore.resetForTests({
+      extensionPath: extRoot,
+      asAbsolutePath: (rel: string) => resolve(extRoot, rel),
+      workspaceState: createMockMemento(),
+      globalState: createMockMemento(),
+    } as ExtensionContext);
+    ESP.ProjectConfiguration.store.set(
+      ESP.ProjectConfiguration.CURRENT_IDF_CONFIGURATION,
+      { IDF_PATH: "/idf" }
+    );
+    const sentLines: string[] = [];
+    const fakeTerminal = ({
+      show: () => undefined,
+      sendText: (text: string) => {
+        sentLines.push(text);
+        CleanSession.acquire();
+        IDFMonitor.terminal = undefined;
+      },
+      dispose: () => undefined,
+    } as unknown) as Terminal;
+    IDFMonitor.terminal = fakeTerminal;
+    IDFMonitor.updateConfiguration({
+      port: "COM1",
+      baudRate: "115200",
+      pythonBinPath: "python",
+      idfTarget: "esp32",
+      idfMonitorToolPath: "/idf/tools/idf_monitor.py",
+      idfVersion: "5.3.0",
+      noReset: false,
+      enableTimestamps: false,
+      customTimestampFormat: "",
+      elfFilePath: "/proj/build/app.elf",
+      workspaceFolder: { uri: Uri.file("/proj"), name: "proj", index: 0 },
+      toolchainPrefix: "xtensa-esp32-elf-",
+      shellPath: "",
+      shellExecutableArgs: [],
+    } as MonitorConfig);
+
+    try {
+      await assert.rejects(
+        () => IDFMonitor.start(),
+        (err) =>
+          isKnownError(err) &&
+          Boolean(resolveKnownErrorUserMessage(err)?.includes("full clean"))
+      );
+      assert.strictEqual(sentLines.length, 1);
+    } finally {
+      CleanSession.endActiveForTests();
+      IDFMonitor.terminal = undefined;
+      IDFMonitor.config = prevConfig;
+      ESP.ProjectConfiguration.store = prevStore;
+    }
   });
 });
