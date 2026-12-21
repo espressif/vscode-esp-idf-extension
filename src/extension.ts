@@ -47,6 +47,7 @@ import { activateLanguageTool } from "./langTools";
 import {
   checkAndNotifyMissingCompileCommands,
   checkIfActivateExtension,
+  promptForActivation,
   registerWalkthroughCommands,
 } from "./common/activation";
 import { PreCheck } from "./common/PreCheck";
@@ -94,6 +95,7 @@ import { registerConfigurationCommands } from "./configuration";
 import { registerPartitionTableCommands } from "./espIdf/partition-table";
 import { registerFsImageCommands } from "./espIdf/fsImage";
 import { registerEfuseCommands } from "./efuse";
+import { registerCreateWorkspaceCommand } from "./configuration/createWorkspace";
 
 export async function activate(context: ExtensionContext) {
   // Always load Logger first
@@ -118,9 +120,32 @@ export async function activate(context: ExtensionContext) {
   ESP.Rainmaker.store = RainmakerStore.init(context);
   Telemetry.init((readParameter("idf.telemetry") as boolean) || false);
   registerMCPServers(context);
-  if (!(await checkIfActivateExtension())) {
+  // A repository containing only nested projects will not pass root detection.
+  registerCreateWorkspaceCommand(context);
+  const activation = await checkIfActivateExtension();
+  if (activation === "prompt") {
+    // VS Code waits for activate() to finish before dispatching commands.
+    void promptForActivation()
+      .then((accepted) => {
+        if (accepted) {
+          return activateProjectFeatures(context);
+        }
+      })
+      .catch((error) =>
+        Logger.error(
+          "Could not activate project features",
+          error,
+          "extension activate"
+        )
+      );
     return;
   }
+  if (activation) {
+    await activateProjectFeatures(context);
+  }
+}
+
+async function activateProjectFeatures(context: ExtensionContext) {
   if (PreCheck.isRunningInVSCodeFork()) {
     checkAndPromptForClangdExtension();
   }

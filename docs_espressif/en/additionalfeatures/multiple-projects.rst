@@ -95,6 +95,19 @@ And ``my-ws.code-workspace``:
 
         If you open ``/my-projects-root``, any of the sub-projects will not be recognized as workspace folders. You need to add them to ``my-ws.code-workspace`` (manually or by clicking ``File`` > ``Add Folder to Workspace``) and open this workspace as specified before.
 
+.. _nested-projects:
+
+Create a Workspace from Nested Projects
+---------------------------------------
+
+If you open a repository that contains several ESP-IDF projects, you can create a workspace without adding each project manually.
+
+1. Open the repository folder in VS Code and run ``ESP-IDF: Create Workspace from ESP-IDF Projects``. If the workspace has multiple folders, select the one to search.
+2. Save the new ``.code-workspace`` file and click ``Open Workspace``. If the file already exists, choose ``Open Existing Workspace`` to use it unchanged or ``Save As…`` to save the detected projects in a new file.
+3. Run ``ESP-IDF: Pick a Workspace Folder`` to select the project to build.
+
+The command looks for a ``CMakeLists.txt`` that includes ``$ENV{IDF_PATH}/tools/cmake/project.cmake``. It skips ``.git``, ``build``, ``managed_components``, and ``node_modules`` directories. If a project uses a custom CMake setup and is not detected, use ``File`` > ``Add Folder to Workspace`` to add it manually.
+
 Use Multiple Build Configurations in the Same Workspace Folder
 --------------------------------------------------------------
 

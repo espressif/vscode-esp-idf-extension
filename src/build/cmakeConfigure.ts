@@ -6,13 +6,38 @@
  * you may not use this file except in compliance with the License.
  */
 
-import { Uri } from "vscode";
+import { pathExists } from "fs-extra";
+import { join } from "path";
+import { commands, l10n, Uri } from "vscode";
+import { fileNotFound } from "../common/error/knownError";
 import { addProcessTask } from "../taskManager/taskManager";
 import {
   appendSdkconfigDefaultsAndCcache,
   replaceBuildDirArg,
 } from "./buildHelpers";
 import { readParameter } from "../configuration/idf";
+
+export async function appendDefaultSource(args: string[], folder: string) {
+  if (args.some((arg) => arg.startsWith("-S"))) {
+    return;
+  }
+  const file = join(folder, "CMakeLists.txt");
+  if (!(await pathExists(file))) {
+    throw fileNotFound(file, {
+      userMessage: l10n.t(
+        "No CMakeLists.txt in the selected folder. Open the project folder or create a workspace for nested projects."
+      ),
+      actions: [
+        {
+          label: l10n.t("Create Workspace from ESP-IDF Projects"),
+          execute: () =>
+            commands.executeCommand("espIdf.createWorkspaceFromProjects"),
+        },
+      ],
+    });
+  }
+  args.push("-S", folder);
+}
 
 export async function enqueueCompileTaskIfNoCache(
   workspaceUri: Uri,
@@ -35,9 +60,7 @@ export async function enqueueCompileTaskIfNoCache(
       ? [...configCompilerArgs]
       : [...defaultCompilerArgs];
   replaceBuildDirArg(compilerArgs, buildDirPath);
-  if (compilerArgs.indexOf("-S") === -1) {
-    compilerArgs.push("-S", workspaceUri.fsPath);
-  }
+  await appendDefaultSource(compilerArgs, workspaceUri.fsPath);
   appendSdkconfigDefaultsAndCcache(compilerArgs, workspaceUri);
 
   return addProcessTask(

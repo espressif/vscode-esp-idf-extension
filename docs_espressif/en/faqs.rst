@@ -30,6 +30,15 @@ Your issue might have been posted before in the `ESP-IDF GitHub repository <http
 
 --------------
 
+How Do I Build an ESP-IDF Project in a Subdirectory?
+----------------------------------------------------
+
+If VS Code reports that ``CMakeLists.txt`` is missing from the workspace folder, open the folder containing the project's top-level ``CMakeLists.txt`` directly. For multiple projects, run ``ESP-IDF: Create Workspace from ESP-IDF Projects``, open the generated workspace, and run ``ESP-IDF: Pick a Workspace Folder``. See :ref:`nested-projects`.
+
+To customize the build output directory, set ``idf.buildPath`` in the selected project's settings.
+
+--------------
+
 How does an ESP-IDF project look?
 ----------------------------------
 

@@ -36,6 +36,8 @@ All commands start with ``ESP-IDF:``.
      - Ask for the new project name, choose the directory to create the project, and show a notification to open the newly created project.
    * - Create Project Configuration
      - Create ``CMakePresets.json`` in the project root with a starter **default** and **production** configure preset to rename and extend. Presets you already defined are left untouched.
+   * - Create Workspace from ESP-IDF Projects
+     - Find ESP-IDF projects in a folder and save the list in a new ``.code-workspace`` file. See :ref:`nested-projects`.
    * - Dispose of Current SDK Configuration Editor Server Process
      - If you already executed the SDK Configuration editor, a cache process will remain in the background for faster reopening. This command will dispose of such cache process.
    * - Doctor Command
