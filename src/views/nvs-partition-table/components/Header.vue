@@ -173,6 +173,7 @@ watch(generateKey, (newValue) => {
     strong {
       font-size: 18px;
       font-weight: 600;
+      color: inherit;
     }
 
     span {

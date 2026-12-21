@@ -53,6 +53,10 @@ const store = useSizeStore();
   font-weight: 600;
   margin: 0;
   color: var(--vscode-settings-headerForeground);
+
+  strong {
+    color: inherit;
+  }
 }
 
 .settings-description {

@@ -216,6 +216,10 @@ onMounted(() => {
   font-weight: 600;
   margin: 0 0 0.5rem 0;
   color: var(--vscode-settings-headerForeground);
+
+  strong {
+    color: inherit;
+  }
 }
 
 .settings-description {
