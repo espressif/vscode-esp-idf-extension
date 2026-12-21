@@ -242,13 +242,15 @@ async function configureProject() {
     [openFolderCheck],
     l10n.t("ESP-IDF: Configure current ESP-IDF project for ESP Board Manager"),
     async (_progress, cancelToken) => {
-      const project = selectedProject();
+      const folder = selectedWorkspaceFolder();
+      const project = folder.uri;
       const assistInstalled = await assistPackageInstalled();
       const componentProvided = projectProvidesBoardManager(project.fsPath);
       if (assistInstalled && componentProvided) {
         Logger.infoNotify(
           l10n.t("ESP Board Manager is already configured for this project.")
         );
+        refreshBoardStatusIfSelected(folder);
         return;
       }
 
@@ -264,6 +266,7 @@ async function configureProject() {
         );
       }
 
+      refreshBoardStatusIfSelected(folder);
       Logger.infoNotify(
         configureResultMessage(assistInstalled, componentProvided)
       );
@@ -387,6 +390,16 @@ function selectedFolderMatches(context: BoardManagerContext): boolean {
     return selectedWorkspaceFolder().uri.fsPath === context.folder.uri.fsPath;
   } catch {
     return false;
+  }
+}
+
+function refreshBoardStatusIfSelected(folder: WorkspaceFolder) {
+  try {
+    if (selectedWorkspaceFolder().uri.fsPath === folder.uri.fsPath) {
+      updateBoardStatusBarItem(folder.uri);
+    }
+  } catch {
+    return;
   }
 }
 

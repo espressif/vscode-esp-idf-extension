@@ -800,6 +800,60 @@ suite("migrateLegacyBuildSettings", () => {
     );
   });
 
+  test("folder compiler args keep a legacy path when a nearer cmakeDefines map is empty", async () => {
+    const updates = await runWith(
+      {
+        "idf.cmakeDefines": {
+          globalValue: { SDKCONFIG: "new" },
+          workspaceValue: {},
+        },
+        "idf.sdkconfigFilePath": { globalValue: "old" },
+        "idf.cmakeCompilerArgs": { workspaceFolderValue: ["-DFOO=1"] },
+      },
+      [{ uri: { fsPath: "/ws" }, name: "ws", index: 0 }]
+    );
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.WorkspaceFolder
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG: "old", FOO: "1" },
+        target: ConfigurationTarget.WorkspaceFolder,
+      }
+    );
+  });
+
+  test("folder compiler args keep legacy defaults when a nearer cmakeDefines map is empty", async () => {
+    const updates = await runWith(
+      {
+        "idf.cmakeDefines": {
+          globalValue: { SDKCONFIG_DEFAULTS: "new.defaults" },
+          workspaceValue: {},
+        },
+        "idf.sdkconfigDefaults": { globalValue: ["old.defaults"] },
+        "idf.cmakeCompilerArgs": { workspaceFolderValue: ["-DFOO=1"] },
+      },
+      [{ uri: { fsPath: "/ws" }, name: "ws", index: 0 }]
+    );
+
+    assert.deepStrictEqual(
+      updates.find(
+        (update) =>
+          update.key === "idf.cmakeDefines" &&
+          update.target === ConfigurationTarget.WorkspaceFolder
+      ),
+      {
+        key: "idf.cmakeDefines",
+        value: { SDKCONFIG_DEFAULTS: "old.defaults", FOO: "1" },
+        target: ConfigurationTarget.WorkspaceFolder,
+      }
+    );
+  });
+
   test("empty parent cmakeDefines still inherits the legacy sdkconfig path", async () => {
     const updates = await runWith({
       "idf.cmakeDefines": { globalValue: {} },

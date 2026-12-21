@@ -256,8 +256,9 @@ function settingForSnapshot(
 
 /**
  * Inherited sdkconfig values follow the same precedence as the define reader:
- * a nonempty parent `idf.cmakeDefines` map replaces leftover legacy keys.
- * An empty parent map still falls through to those legacy keys.
+ * the nearest explicit parent `idf.cmakeDefines` map wins, including an empty
+ * map. An empty nearer map falls back to legacy keys and does not select a
+ * broader map.
  */
 function sdkconfigSettingForSnapshot(
   snapshot: LegacySnapshot,
@@ -268,14 +269,15 @@ function sdkconfigSettingForSnapshot(
     return snapshot[key];
   }
   for (const parent of parentSnapshots(snapshot, snapshots)) {
+    if (parent.cmakeDefines === undefined) {
+      continue;
+    }
     if (isNonemptyDefinesMap(parent.cmakeDefines)) {
       return sdkconfigFromCmakeDefines(parent.cmakeDefines, key);
     }
-    if (parent[key] !== undefined) {
-      return parent[key];
-    }
+    return settingForSnapshot(snapshot, snapshots, key);
   }
-  return undefined;
+  return settingForSnapshot(snapshot, snapshots, key);
 }
 
 function isNonemptyDefinesMap(value: unknown): boolean {

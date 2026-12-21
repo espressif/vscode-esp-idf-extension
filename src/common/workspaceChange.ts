@@ -123,10 +123,12 @@ export async function configureForWorkspace(
   }
 
   updateIdfComponentsTree(workspaceFolder.uri);
-  statusBarItems["workspace"].text = `$(file-submodule)`;
-  statusBarItems["workspace"].tooltip =
-    l10n.t("ESP-IDF: Current Project") + workspaceFolder.uri.fsPath;
-  statusBarItems["workspace"].command = "espIdf.pickAWorkspaceFolder";
+  if (statusBarItems["workspace"]) {
+    statusBarItems["workspace"].text = `$(file-submodule)`;
+    statusBarItems["workspace"].tooltip =
+      l10n.t("ESP-IDF: Current Project") + workspaceFolder.uri.fsPath;
+    statusBarItems["workspace"].command = "espIdf.pickAWorkspaceFolder";
+  }
   if (statusBarItems["currentIdfVersion"]) {
     statusBarItems["currentIdfVersion"].text = idfSetup?.version
       ? `$(${
