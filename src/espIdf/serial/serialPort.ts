@@ -123,7 +123,7 @@ async function runSpawn(
 }
 
 function isChipIdRequestEnabled(
-  workspaceFolder: Uri,
+  workspaceFolder: Uri | undefined,
   skipEsptoolCall: boolean
 ): boolean {
   if (skipEsptoolCall) {
@@ -194,7 +194,7 @@ export class SerialPort {
   public promptUserToSelect(
     workspaceFolder: Uri,
     useMonitorPort: boolean
-  ) {
+  ): Promise<string | undefined> {
     return SerialPort.shared().displayList(workspaceFolder, useMonitorPort);
   }
 
@@ -358,7 +358,7 @@ export class SerialPort {
   private async displayList(
     workspaceFolder: Uri,
     useMonitorPort: boolean
-  ) {
+  ): Promise<string | undefined> {
     const msg = l10n.t(
       "Select the available serial port where your device is connected."
     );
@@ -413,28 +413,22 @@ export class SerialPort {
 
     quickPick.dispose();
 
-    if (chosen && chosen.label) {
-      if (chosen.label === "detect") {
-        const detectedPort = await SerialPort.detectDefaultPort(
-          workspaceFolder
-        );
-        await this.updatePortListStatus(
-          detectedPort,
-          workspaceFolder,
-          useMonitorPort
-        );
-      } else {
-        await this.updatePortListStatus(
-          chosen.label,
-          workspaceFolder,
-          useMonitorPort
-        );
-      }
+    if (!chosen || !chosen.label) {
+      return undefined;
     }
+    await this.updatePortListStatus(
+      chosen.label,
+      workspaceFolder,
+      useMonitorPort
+    );
+    if (chosen.label !== "detect") {
+      return chosen.label;
+    }
+    return await SerialPort.detectDefaultPort(workspaceFolder);
   }
 
   public async getListArray(
-    workspaceFolder: Uri,
+    workspaceFolder: Uri | undefined,
     skipEsptoolCall: boolean = false
   ) {
     return await this.list(workspaceFolder, skipEsptoolCall);
@@ -459,7 +453,7 @@ export class SerialPort {
   }
 
   private async list(
-    workspaceFolder: Uri,
+    workspaceFolder: Uri | undefined,
     skipEsptoolCall: boolean
   ): Promise<SerialPortDetails[]> {
     const listOfSerialPorts = listSerialPortsForTests
