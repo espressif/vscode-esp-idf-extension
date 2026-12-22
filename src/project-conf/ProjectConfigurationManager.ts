@@ -406,7 +406,7 @@ export class ProjectConfigurationManager {
     if (isSwitchingProfile) {
       // Stop OpenOCD so it can't keep using the previous profile's adapter binding.
       const openOcd = OpenOCDManager.init();
-      if (openOcd.isRunning()) {
+      if (openOcd.isRunning() || openOcd.isStarting()) {
         openOcd.stop();
       }
 
