@@ -59,6 +59,7 @@ suite("gdb stub input", () => {
     suiteSetup(() => {
       mkdirSync(build);
       writeFileSync(join(build, "app.elf"), "elf");
+      writeFileSync(join(build, "..app.elf"), "elf");
       writeFileSync(join(root, "outside.elf"), "elf");
     });
 
@@ -90,6 +91,15 @@ suite("gdb stub input", () => {
       assert.ok(resolved && resolved.endsWith("missing.elf"));
     });
 
+    test("accepts an elf whose name starts with two dots", () => {
+      const resolved = resolveProgInsideBuildDir(
+        root,
+        build,
+        join(build, "..app.elf")
+      );
+      assert.ok(resolved && resolved.endsWith("..app.elf"));
+    });
+
     test("rejects paths outside the build directory and control characters", () => {
       assert.strictEqual(
         resolveProgInsideBuildDir(root, build, join(root, "outside.elf")),
@@ -105,9 +115,18 @@ suite("gdb stub input", () => {
       );
     });
 
-    test("rejects a symlink that escapes the build directory", () => {
+    test("rejects a symlink that escapes the build directory", function () {
       const link = join(build, "link.elf");
-      symlinkSync(join(root, "outside.elf"), link);
+      createSymlinkOrSkip(this, join(root, "outside.elf"), link);
+      assert.strictEqual(
+        resolveProgInsideBuildDir(root, build, link),
+        undefined
+      );
+    });
+
+    test("rejects a dangling symlink inside the build directory", function () {
+      const link = join(build, "dangling.elf");
+      createSymlinkOrSkip(this, join(root, "missing-outside.elf"), link);
       assert.strictEqual(
         resolveProgInsideBuildDir(root, build, link),
         undefined
@@ -115,3 +134,19 @@ suite("gdb stub input", () => {
     });
   });
 });
+
+function createSymlinkOrSkip(
+  mochaContext: Mocha.Context,
+  target: string,
+  path: string
+): void {
+  try {
+    symlinkSync(target, path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EACCES") {
+      mochaContext.skip();
+    }
+    throw error;
+  }
+}

@@ -15,8 +15,9 @@
  * limitations under the License.
  */
 
-import { existsSync, realpathSync } from "fs";
-import { basename, isAbsolute, join, relative, resolve } from "path";
+import { existsSync, lstatSync, realpathSync } from "fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "path";
+import { Logger } from "../../../common/logger";
 
 const CONTROL_CHARS = /[\r\n\0]/;
 const REJECTED_PORT_CHARS = /[|\s"'`\r\n\0]/;
@@ -58,7 +59,8 @@ export function resolveProgInsideBuildDir(
   let realBuild: string;
   try {
     realBuild = realpathSync(buildDir);
-  } catch {
+  } catch (error) {
+    logResolveError(error);
     return undefined;
   }
 
@@ -68,13 +70,23 @@ export function resolveProgInsideBuildDir(
     if (existsSync(resolved)) {
       realProg = realpathSync(resolved);
     } else {
+      try {
+        if (lstatSync(resolved).isSymbolicLink()) {
+          return undefined;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        }
+      }
       const parent = resolve(resolved, "..");
       if (!existsSync(parent)) {
         return undefined;
       }
       realProg = join(realpathSync(parent), basename(resolved));
     }
-  } catch {
+  } catch (error) {
+    logResolveError(error);
     return undefined;
   }
 
@@ -82,10 +94,23 @@ export function resolveProgInsideBuildDir(
     return undefined;
   }
   const rel = relative(realBuild, realProg);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+  if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
     return undefined;
   }
   return realProg;
+}
+
+function logResolveError(error: unknown): void {
+  const logged = error instanceof Error ? error : new Error(String(error));
+  try {
+    Logger.error(
+      "Failed to resolve GDB stub program path",
+      logged,
+      "resolveProgInsideBuildDir"
+    );
+  } catch {
+    // Logger.init may not have run yet, for example in unit tests.
+  }
 }
 
 function isHostPort(value: string): boolean {
