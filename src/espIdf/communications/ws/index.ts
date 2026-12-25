@@ -17,8 +17,16 @@
  */
 
 import { EventEmitter } from "events";
+import { IncomingMessage } from "http";
 import WebSocket, { Server } from "ws";
 import { Logger } from "../../../common/logger";
+import { authorizeMonitorUpgrade } from "./auth";
+
+export {
+  authorizeMonitorUpgrade,
+  createMonitorWsToken,
+  monitorWsUrl,
+} from "./auth";
 
 export interface GDBStubResponse {
   event: "gdb_stub";
@@ -54,23 +62,40 @@ export declare interface WSServer {
 
 export class WSServer extends EventEmitter {
   private _port: number;
+  private _token: string;
   private _wsServer: Server;
   private _client?: WebSocket;
   private _host: string;
-  constructor(port: number) {
+  constructor(port: number, token: string) {
     super();
     this._host = "localhost";
     this._port = port;
+    this._token = token;
   }
   start() {
-    this._wsServer = new Server({ host: this._host, port: this._port });
+    this._wsServer = new Server({
+      host: this._host,
+      port: this._port,
+      verifyClient: (info: {
+        origin: string;
+        secure: boolean;
+        req: IncomingMessage;
+      }) => {
+        return authorizeMonitorUpgrade(
+          info.req.headers.origin,
+          info.req.url,
+          this._token,
+          this._port
+        );
+      },
+    });
     this._wsServer
       .on("error", (err) => this.emit("error", err))
       .on("listening", () => this.emit("started"))
-      .on("connection", (socket, request) => {
-        //check if one client already connected kill the new connection request
-        if (this._client && this._client.OPEN) {
-          return socket.close(1001, "Only one client allowed to connect");
+      .on("connection", (socket) => {
+        if (this._client && this._client.readyState === WebSocket.OPEN) {
+          socket.close(1001, "Only one client allowed to connect");
+          return;
         }
         this._client = socket;
         this._client

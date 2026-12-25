@@ -19,7 +19,11 @@ import { registerWsMonitorDebugCleanup } from "./monitorDebugCleanup";
 import { CoreDumpResponse } from "../../communications/ws";
 import { NotificationMode, readParameter } from "../../../configuration/idf";
 import { ESPCoreDumpPyTool, InfoCoreFileFormat } from "../../core-dump";
-import { getIdfBuildPath, getProjectName } from "../../../configuration/workspace";
+import {
+  getIdfBuildPath,
+  getProjectName,
+} from "../../../configuration/workspace";
+import { resolveProgInsideBuildDir } from "./gdbStubInput";
 import { IdfMonitorWebSocketServer } from ".";
 import { IDFMonitor } from "../terminal";
 import { handleError } from "../../../common/error/handler";
@@ -65,6 +69,17 @@ export function handleWsCoreDumpDetected(
       try {
         const espCoreDumpPyTool = new ESPCoreDumpPyTool(idfPath);
         const buildDirPath = getIdfBuildPath(wsFolder);
+        const prog = resolveProgInsideBuildDir(
+          wsFolder.uri.fsPath,
+          buildDirPath,
+          resp.prog
+        );
+        if (!prog) {
+          throw monitorDebugLaunchFailed(
+            "core_dump",
+            "Rejected core dump program path from the monitor WebSocket"
+          );
+        }
         const projectName = await getProjectName(wsFolder.uri);
         const coreElfFilePath = join(
           buildDirPath,
@@ -75,7 +90,7 @@ export function handleWsCoreDumpDetected(
             coreElfFilePath,
             coreInfoFilePath: resp.file,
             infoCoreFileFormat: InfoCoreFileFormat.Base64,
-            progELFFilePath: resp.prog,
+            progELFFilePath: prog,
             pythonBinPath,
             workspaceUri: wsFolder.uri,
           })) !== true
@@ -99,7 +114,7 @@ export function handleWsCoreDumpDetected(
           type: "gdbtarget",
           request: "attach",
           gdb: gdbPath,
-          program: resp.prog,
+          program: prog,
           logFile: `${join(wsFolder.uri.fsPath, "coredump.log")}`,
           target: {
             connectCommands: [`core ${coreElfFilePath}`],
@@ -110,8 +125,7 @@ export function handleWsCoreDumpDetected(
           await handleError(LAUNCH_WS_MONITOR_COMMAND, error);
           return;
         }
-        const detail =
-          error instanceof Error ? error.message : String(error);
+        const detail = error instanceof Error ? error.message : String(error);
         await handleError(
           LAUNCH_WS_MONITOR_COMMAND,
           monitorDebugLaunchFailed("core_dump", detail)

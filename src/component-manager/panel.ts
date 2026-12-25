@@ -16,11 +16,26 @@
  * limitations under the License.
  */
 
+import { randomBytes } from "crypto";
 import { join } from "path";
-import { Disposable, Uri, ViewColumn, WebviewPanel, window } from "vscode";
+import {
+  Disposable,
+  l10n,
+  Uri,
+  ViewColumn,
+  WebviewPanel,
+  window,
+} from "vscode";
 import { ESP } from "../config";
 import { NotificationMode, readParameter } from "../configuration/idf";
+import { Logger } from "../common/logger";
 import { addDependency, createProject } from "./utils";
+import {
+  componentManagerOrigin,
+  isSafeComponentName,
+  isSafeDependencySpec,
+  isSafeExampleSpec,
+} from "./validate";
 import * as vscode from "vscode";
 
 interface IMessage {
@@ -55,6 +70,7 @@ export class ComponentManagerUIPanel {
     if (!url) {
       throw new Error("esp.component-manager.url is not set");
     }
+    componentManagerOrigin(url);
     const panel = window.createWebviewPanel(
       ESP.Webview.ComponentManagerUI.ViewType,
       ESP.Webview.ComponentManagerUI.Title,
@@ -62,7 +78,7 @@ export class ComponentManagerUIPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
-        enableCommandUris: true,
+        enableCommandUris: false,
       }
     );
     ComponentManagerUIPanel.instance = new ComponentManagerUIPanel(
@@ -118,6 +134,32 @@ export class ComponentManagerUIPanel {
         const dependency = message.dependency;
         if (!dependency) return;
         const component = message.component || "main";
+        if (
+          !isSafeComponentName(component) ||
+          !isSafeDependencySpec(message.dependency)
+        ) {
+          Logger.error(
+            "Rejected component manager install arguments",
+            new Error("invalid dependency or component"),
+            "ComponentManagerUIPanel onMessage"
+          );
+          void window.showErrorMessage(
+            l10n.t("ESP-IDF: The component install request was rejected.")
+          );
+          return;
+        }
+        const installLabel = l10n.t("Install");
+        const choice = await window.showWarningMessage(
+          l10n.t("Add dependency {dependency} to component {component}?", {
+            dependency: message.dependency,
+            component,
+          }),
+          { modal: true },
+          installLabel
+        );
+        if (choice !== installLabel) {
+          return;
+        }
         await vscode.window.withProgress(
           {
             cancellable: false,
@@ -141,6 +183,14 @@ export class ComponentManagerUIPanel {
       case "create-project-from-example":
         const example = message.example;
         if (!example) return;
+        if (!isSafeExampleSpec(example)) {
+          Logger.error(
+            "Rejected component manager example",
+            new Error("invalid example"),
+            "ComponentManagerUIPanel onMessage"
+          );
+          return;
+        }
 
         const selectedFolder = await vscode.window.showOpenDialog({
           canSelectFolders: true,
@@ -179,11 +229,15 @@ export class ComponentManagerUIPanel {
   }
 
   private initWebView(url: string): string {
+    const allowedOrigin = componentManagerOrigin(url);
+    const nonce = randomBytes(16).toString("base64url");
+    const iframeSrc = htmlEscape(url);
     return `<!DOCTYPE html>
 <html lang="en">
 
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${allowedOrigin}; script-src 'nonce-${nonce}'; style-src 'unsafe-inline';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ESP Component Registry</title>
   <style>
@@ -209,15 +263,29 @@ export class ComponentManagerUIPanel {
 </head>
 
 <body>
-  <iframe src="${url}" frameborder="0" width="100%" height="100%"></iframe>
-  <script>
-    const vscode = acquireVsCodeApi()
+  <iframe id="registry" src="${iframeSrc}" frameborder="0" width="100%" height="100%"></iframe>
+  <script nonce="${nonce}">
+    const vscode = acquireVsCodeApi();
+    const iframe = document.getElementById("registry");
+    const allowedOrigin = ${JSON.stringify(allowedOrigin)};
     window.addEventListener("message", (ev) => {
+      if (!iframe || ev.origin !== allowedOrigin || ev.source !== iframe.contentWindow) {
+        return;
+      }
       vscode.postMessage(ev.data);
-    })
+    });
   </script>
 </body>
 
 </html>`;
   }
+}
+
+function htmlEscape(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }

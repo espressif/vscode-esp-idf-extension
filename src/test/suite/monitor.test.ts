@@ -161,10 +161,32 @@ suite("Monitor argsBuilder", () => {
       const argv = buildIdfMonitorUnquotedArgv({
         ...baseUnquotedInput,
         wsPort: 8080,
+        wsToken: "abc",
       });
       const i = argv.indexOf("--ws");
       assert.ok(i !== -1);
-      assert.strictEqual(argv[i + 1], "ws://localhost:8080");
+      assert.strictEqual(argv[i + 1], "ws://localhost:8080/?token=abc");
+    });
+
+    test("requires a websocket token when wsPort is set", () => {
+      assert.throws(() =>
+        buildIdfMonitorUnquotedArgv({
+          ...baseUnquotedInput,
+          wsPort: 8080,
+        })
+      );
+    });
+
+    test("quotes the websocket url for the shell", () => {
+      const tokens = buildIdfMonitorQuotedInvokeTokens({
+        ...baseUnquotedInput,
+        shellKind: "posix",
+        wsPort: 8080,
+        wsToken: "abc",
+      });
+      const i = tokens.indexOf("--ws");
+      assert.ok(i !== -1);
+      assert.strictEqual(tokens[i + 1], "'ws://localhost:8080/?token=abc'");
     });
 
     test("ends with elf path", () => {

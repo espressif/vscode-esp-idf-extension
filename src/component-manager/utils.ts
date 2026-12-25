@@ -29,6 +29,11 @@ import {
 } from "../configuration/env";
 import { getCurrentIdfSetup } from "../eim/loadIdfSetup";
 import { configureIdfProject } from "../newProject/utils";
+import {
+  isSafeComponentName,
+  isSafeDependencySpec,
+  isSafeExampleSpec,
+} from "./validate";
 
 export async function addDependency(
   workspace: Uri,
@@ -36,6 +41,9 @@ export async function addDependency(
   component: string,
   cancelToken: CancellationToken
 ) {
+  if (!isSafeDependencySpec(dependency) || !isSafeComponentName(component)) {
+    throw new Error("Rejected component manager dependency arguments");
+  }
   try {
     const modifiedEnv = getCurrentIdfConfiguration();
     const idfPathDir = modifiedEnv["IDF_PATH"];
@@ -105,6 +113,9 @@ export async function createProject(
   extensionPath: string,
   sourceWorkspace: Uri
 ): Promise<Uri> {
+  if (!isSafeExampleSpec(example)) {
+    throw new Error("Rejected component manager example");
+  }
   try {
     const currentEnvVars = getCurrentIdfConfiguration();
     const idfPathDir = currentEnvVars["IDF_PATH"];

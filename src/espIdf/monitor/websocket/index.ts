@@ -18,7 +18,7 @@
 
 import { commands, WorkspaceFolder } from "vscode";
 import { ErrorSeverity } from "../../../common/customNotifications";
-import { WSServer } from "../../communications/ws";
+import { createMonitorWsToken, WSServer } from "../../communications/ws";
 import { IDFMonitor } from "../terminal";
 import { interruptMonitorWithDelay } from "../interruptMonitorWithDelay";
 import { handleWsCoreDumpDetected } from "./coreDumpHandler";
@@ -65,7 +65,9 @@ export async function startWithWebSocket(
   if (IdfMonitorWebSocketServer) {
     IdfMonitorWebSocketServer.close();
   }
-  IdfMonitorWebSocketServer = new WSServer(wsPort);
+  const wsToken = createMonitorWsToken();
+  monitorConfigResult.config.wsToken = wsToken;
+  IdfMonitorWebSocketServer = new WSServer(wsPort, wsToken);
   IdfMonitorWebSocketServer.on("started", async () => {
     IDFMonitor.updateConfiguration(monitorConfigResult.config);
     await interruptMonitorWithDelay(
