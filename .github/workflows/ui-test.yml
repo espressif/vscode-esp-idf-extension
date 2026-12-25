@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
     - master
+  workflow_dispatch:
 
 jobs:
   ui_test:
@@ -77,6 +78,7 @@ jobs:
           path: ${{ github.workspace }}/test-resources/screenshots/**/*
 
   ui_hardware_test:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, BrnoUBU0004]
 
     steps:
