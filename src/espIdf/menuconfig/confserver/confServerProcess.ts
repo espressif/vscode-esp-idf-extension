@@ -143,32 +143,54 @@ export class ConfserverProcess {
     if (CleanSession.isActive) {
       throw idfTaskInProgress(IdfTaskName.FullClean);
     }
+    if (ConfserverProcess.initPromise) {
+      await ConfserverProcess.initPromise;
+      return;
+    }
+    const pending = ConfserverProcess.performInit(workspaceFolder, extensionPath);
+    ConfserverProcess.initPromise = pending;
+    try {
+      await pending;
+    } finally {
+      if (ConfserverProcess.initPromise === pending) {
+        ConfserverProcess.initPromise = undefined;
+      }
+    }
+  }
+
+  private static async performInit(
+    workspaceFolder: Uri,
+    extensionPath: string
+  ) {
     const modifiedEnv = getCurrentIdfConfiguration();
     if (!ConfserverProcess.instance) {
       const pythonBinPath = await resolvePythonForIdfPy();
       if (CleanSession.isActive) {
         throw idfTaskInProgress(IdfTaskName.FullClean);
       }
-      ConfserverProcess.instance = new ConfserverProcess(
-        workspaceFolder,
-        extensionPath,
-        modifiedEnv,
-        pythonBinPath
-      );
+      if (!ConfserverProcess.instance) {
+        ConfserverProcess.instance = new ConfserverProcess(
+          workspaceFolder,
+          extensionPath,
+          modifiedEnv,
+          pythonBinPath
+        );
+      }
+    }
+    const instance = ConfserverProcess.instance;
+    if (!instance) {
+      return;
     }
     await new Promise<void>((resolve, reject) => {
-      const emitter = ConfserverProcess.instance!.emitter;
-      emitter.once("valuesLoaded", () => resolve());
-      emitter.once("valuesLoadFailed", (error: unknown) => {
+      instance.emitter.once("valuesLoaded", () => resolve());
+      instance.emitter.once("valuesLoadFailed", (error: unknown) => {
         reject(error instanceof Error ? error : new Error(String(error)));
       });
     });
-    if (!ConfserverProcess.instance) {
+    if (ConfserverProcess.instance !== instance) {
       return;
     }
-    ConfserverProcess.instance.sdkconfigResolvedPath = await getSDKConfigFilePath(
-      workspaceFolder
-    );
+    instance.sdkconfigResolvedPath = await getSDKConfigFilePath(workspaceFolder);
   }
 
   public static exists() {
@@ -292,100 +314,120 @@ export class ConfserverProcess {
     extensionPath: string,
     progress: Progress<{ message: string; increment: number }>
   ) {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     if (!ConfserverProcess.instance) {
       return;
     }
-    progress.report({ increment: 10, message: "Deleting current values..." });
-    ConfserverProcess.instance.areValuesSaved = true;
-    const currWorkspace = ConfserverProcess.instance.workspaceFolder;
-    const modifiedEnv = getCurrentIdfConfiguration();
-    const idfRoot = requireIdfPath(modifiedEnv);
-    const idfPyPath = join(idfRoot, "tools", "idf.py");
-    const pythonBinPath = await resolvePythonForIdfPy();
-    const reconfigureArgs = buildIdfPyConfigSubcommandArgs(
-      idfPyPath,
-      "reconfigure",
-      currWorkspace
-    );
+    ConfserverProcess.isResettingDefaults = true;
+    try {
+      if (CleanSession.isActive) {
+        throw idfTaskInProgress(IdfTaskName.FullClean);
+      }
+      if (!ConfserverProcess.instance) {
+        return;
+      }
+      progress.report({ increment: 10, message: "Deleting current values..." });
+      ConfserverProcess.instance.areValuesSaved = true;
+      const currWorkspace = ConfserverProcess.instance.workspaceFolder;
+      const modifiedEnv = getCurrentIdfConfiguration();
+      const idfRoot = requireIdfPath(modifiedEnv);
+      const idfPyPath = join(idfRoot, "tools", "idf.py");
+      const pythonBinPath = await resolvePythonForIdfPy();
+      if (CleanSession.isActive) {
+        throw idfTaskInProgress(IdfTaskName.FullClean);
+      }
+      if (!ConfserverProcess.instance) {
+        return;
+      }
+      const reconfigureArgs = buildIdfPyConfigSubcommandArgs(
+        idfPyPath,
+        "reconfigure",
+        currWorkspace
+      );
 
-    await delConfigFile(currWorkspace);
+      await delConfigFile(currWorkspace);
 
-    const getSdkconfigProcess = spawn(pythonBinPath, reconfigureArgs, {
-      env: modifiedEnv,
-    });
+      const getSdkconfigProcess = spawn(pythonBinPath, reconfigureArgs, {
+        env: modifiedEnv,
+      });
 
-    progress.report({ increment: 10, message: "Loading default values..." });
+      progress.report({ increment: 10, message: "Loading default values..." });
 
-    return new Promise<void>((resolve, reject) => {
-      let stdoutAccumulator = "";
-      let stderrAccumulator = "";
-      let settled = false;
+      return await new Promise<void>((resolve, reject) => {
+        let stdoutAccumulator = "";
+        let stderrAccumulator = "";
+        let settled = false;
 
-      const finishFailure = (err: Error) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        reject(err);
-      };
+        const finishFailure = (err: Error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          reject(err);
+        };
 
-      const finishSuccess = async () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        try {
-          await ConfserverProcess.init(currWorkspace, extensionPath);
-          progress.report({ increment: 70, message: "The end" });
-          const loadMessage = "Loaded default settings in GUI menuconfig";
-          Logger.info(loadMessage);
-          resolve();
-        } catch (e) {
-          reject(e instanceof Error ? e : new Error(String(e)));
-        }
-      };
+        const finishSuccess = async () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          try {
+            await ConfserverProcess.init(currWorkspace, extensionPath);
+            progress.report({ increment: 70, message: "The end" });
+            const loadMessage = "Loaded default settings in GUI menuconfig";
+            Logger.info(loadMessage);
+            resolve();
+          } catch (e) {
+            reject(e instanceof Error ? e : new Error(String(e)));
+          }
+        };
 
-      getSdkconfigProcess.stderr.on("data", (data) => {
-        const chunk = data.toString();
-        stderrAccumulator = appendBoundedFromEnd(stderrAccumulator, chunk);
-        if (!!chunk.trim()) {
+        getSdkconfigProcess.stderr.on("data", (data) => {
+          const chunk = data.toString();
+          stderrAccumulator = appendBoundedFromEnd(stderrAccumulator, chunk);
+          if (!!chunk.trim()) {
+            logSdkConfigEditorSubprocessLine(chunk);
+          }
+        });
+        getSdkconfigProcess.stdout.on("data", (data) => {
+          const chunk = data.toString();
+          stdoutAccumulator = appendBoundedFromEnd(stdoutAccumulator, chunk);
           logSdkConfigEditorSubprocessLine(chunk);
-        }
-      });
-      getSdkconfigProcess.stdout.on("data", (data) => {
-        const chunk = data.toString();
-        stdoutAccumulator = appendBoundedFromEnd(stdoutAccumulator, chunk);
-        logSdkConfigEditorSubprocessLine(chunk);
-      });
-      getSdkconfigProcess.on("error", (err) => {
-        finishFailure(
-          confserverProcessFailed("reconfigure", {
-            detail: err.message,
-            stdout: stdoutAccumulator,
-            stderr: stderrAccumulator,
-          })
-        );
-      });
-      getSdkconfigProcess.on("exit", (code, signal) => {
-        if (settled) {
-          return;
-        }
-        if (code !== 0) {
-          const detail = stderrAccumulator.trim() || undefined;
+        });
+        getSdkconfigProcess.on("error", (err) => {
           finishFailure(
             confserverProcessFailed("reconfigure", {
-              exitCode: code ?? undefined,
-              signal,
-              detail,
+              detail: err.message,
               stdout: stdoutAccumulator,
               stderr: stderrAccumulator,
             })
           );
-          return;
-        }
-        void finishSuccess();
+        });
+        getSdkconfigProcess.on("exit", (code, signal) => {
+          if (settled) {
+            return;
+          }
+          if (code !== 0) {
+            const detail = stderrAccumulator.trim() || undefined;
+            finishFailure(
+              confserverProcessFailed("reconfigure", {
+                exitCode: code ?? undefined,
+                signal,
+                detail,
+                stdout: stdoutAccumulator,
+                stderr: stderrAccumulator,
+              })
+            );
+            return;
+          }
+          void finishSuccess();
+        });
       });
-    });
+    } finally {
+      ConfserverProcess.isResettingDefaults = false;
+    }
   }
 
   public static capturedProtocolErrorMetadata(): {
@@ -445,8 +487,10 @@ export class ConfserverProcess {
     }
   }
   public static confserverVersion: number = 2;
+  public static isResettingDefaults: boolean = false;
 
   private static instance: ConfserverProcess | null = null;
+  private static initPromise: Promise<void> | undefined;
   private static progress: Progress<{
     message: string;
     increment: number;
@@ -562,6 +606,11 @@ export class ConfserverProcess {
       const configLoader = new KconfigMenuLoader(this.workspaceFolder);
       const configObjects = await configLoader.initMenuconfigServer();
       if (this.valuesLoadSettled || ConfserverProcess.instance !== this) {
+        if (!this.valuesLoadSettled) {
+          this.failPendingInit(
+            new Error("SDK Configuration editor process was stopped.")
+          );
+        }
         return;
       }
       const { menus, parsed } = ConfserverProcess.applyConfserverJsonToMenus(

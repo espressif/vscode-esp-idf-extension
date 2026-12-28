@@ -29,6 +29,7 @@ import {
   monitorWsPortInUse,
   monitorWsPortNotConfigured,
 } from "../../../common/error/knownError";
+import { CleanSession } from "../../../clean/cleanSession";
 
 export let IdfMonitorWebSocketServer: WSServer;
 
@@ -62,6 +63,9 @@ export async function startWithWebSocket(
       outputChannel: "Monitor",
     });
   }
+  if (CleanSession.isActive) {
+    IDFMonitor.throwBlockedByFullClean();
+  }
   if (IdfMonitorWebSocketServer) {
     IdfMonitorWebSocketServer.close();
   }
@@ -73,14 +77,23 @@ export async function startWithWebSocket(
         if (IdfMonitorWebSocketServer !== wsServer) {
           return;
         }
+        if (CleanSession.isActive) {
+          IDFMonitor.throwBlockedByFullClean();
+        }
         await interruptMonitorWithDelay(
           monitorConfigResult.config.workspaceFolder.uri
         );
         if (IdfMonitorWebSocketServer !== wsServer) {
           return;
         }
+        if (CleanSession.isActive) {
+          IDFMonitor.throwBlockedByFullClean();
+        }
         IDFMonitor.updateConfiguration(monitorConfigResult.config);
-        await IDFMonitor.start();
+        const startedTerminal = await IDFMonitor.start();
+        if (!startedTerminal) {
+          wsServer.close();
+        }
       } catch (err) {
         wsServer.close();
         await handleError(LAUNCH_WS_MONITOR_COMMAND, err);

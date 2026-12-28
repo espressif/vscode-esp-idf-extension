@@ -116,6 +116,9 @@ export function registerFullCleanCmd(context: ExtensionContext) {
       if (isSettingIDFTarget) {
         throw idfTaskInProgress(IdfTaskName.SetTarget);
       }
+      if (ConfserverProcess.isResettingDefaults) {
+        throw idfTaskInProgress(IdfTaskName.ResetDefaults);
+      }
       const session = CleanSession.acquire();
       try {
         if (shouldCloseMonitorForClean(selectWorkspaceFolder.uri, buildDir)) {
@@ -134,7 +137,10 @@ export function registerFullCleanCmd(context: ExtensionContext) {
             );
           }
         }
-        if (ConfserverProcess.isRunning()) {
+        if (
+          ConfserverProcess.isRunning() &&
+          ConfserverProcess.canServeWorkspace(selectWorkspaceFolder.uri)
+        ) {
           const closingSDKConfigMsg = l10n.t(
             `Trying to delete the build folder. Closing existing SDK Configuration editor process...`
           );

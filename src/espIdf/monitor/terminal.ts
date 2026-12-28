@@ -80,7 +80,7 @@ export class IDFMonitor {
     IDFMonitor.config = config;
   }
 
-  static async start() {
+  static async start(): Promise<Terminal | undefined> {
     if (CleanSession.isActive) {
       IDFMonitor.throwBlockedByFullClean();
     }
@@ -140,11 +140,11 @@ export class IDFMonitor {
       await new Promise((resolve) =>
         setTimeout(resolve, sequence.delayMsAfterFirstLine)
       );
+      if (IDFMonitor.terminal !== terminal) {
+        return undefined;
+      }
       if (CleanSession.isActive) {
         IDFMonitor.throwBlockedByFullClean();
-      }
-      if (IDFMonitor.terminal !== terminal) {
-        return terminal;
       }
     }
     for (let i = 1; i < sequence.texts.length; i++) {

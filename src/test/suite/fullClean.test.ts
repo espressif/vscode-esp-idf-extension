@@ -1,7 +1,13 @@
 import * as assert from "assert";
 import { spawn } from "child_process";
 import { EventEmitter } from "events";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  readFileSync,
+} from "fs";
 import { tmpdir, platform } from "os";
 import { join } from "path";
 import { Terminal, Uri } from "vscode";
@@ -119,6 +125,33 @@ suite("Full clean locked build directory", function () {
       );
       assert.strictEqual(existsSync(free), false);
       assert.strictEqual(existsSync(held), true);
+    } finally {
+      holder.kill();
+      await waitForProcessExit(holder, 5000);
+      await removePath(dir);
+    }
+  });
+
+  test("removePath retries do not delete files created after the first attempt", async function () {
+    if (platform() !== "win32") {
+      this.skip();
+    }
+    const dir = mkdtempSync(join(tmpdir(), "full-clean-retry-new-"));
+    const held = join(dir, "held");
+    mkdirSync(held);
+    const holder = await spawnDirectoryHolder(held);
+    const createdDuringRetry = join(dir, "created-during-retry.txt");
+    const removePromise = removePath(dir);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      writeFileSync(createdDuringRetry, "keep");
+      await assert.rejects(
+        () => removePromise,
+        (error: unknown) =>
+          isKnownError(error) && error.code === ErrorCode.BuildDirLocked
+      );
+      assert.strictEqual(existsSync(createdDuringRetry), true);
+      assert.strictEqual(readFileSync(createdDuringRetry, "utf8"), "keep");
     } finally {
       holder.kill();
       await waitForProcessExit(holder, 5000);

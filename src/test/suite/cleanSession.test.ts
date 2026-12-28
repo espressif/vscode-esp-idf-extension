@@ -22,6 +22,8 @@ import { loadMonitorLaunchConfig } from "../../espIdf/monitor/launchConfig";
 import { monitorMain } from "../../espIdf/monitor/main";
 import { IDFMonitor } from "../../espIdf/monitor/terminal";
 import { addIdfReconfigureTask } from "../../espIdf/reconfigure/task";
+import { createClassicMenuconfig } from "../../espIdf/menuconfig/classicTerminal";
+import { saveDefSdkconfig } from "../../espIdf/menuconfig/saveDefConfig";
 import { setIdfTarget } from "../../espIdf/setTarget/main";
 import { setTargetInIDF } from "../../espIdf/setTarget/setTargetInIdf";
 import { flashMain } from "../../flash/main";
@@ -62,6 +64,7 @@ suite("CleanSession", () => {
     FlashSession.endActiveForTests();
     EraseFlashSession.endActiveForTests();
     IDFMonitor.terminal = undefined;
+    ConfserverProcess.isResettingDefaults = false;
     ConfserverProcess.dispose();
     resetIdfConfigurationSource();
     setSelectFlashMethodForTests(undefined);
@@ -293,6 +296,21 @@ suite("CleanSession", () => {
       );
       await assert.rejects(
         () => ConfserverProcess.initWithProgress(workspaceUri, "/ext"),
+        isFullCleanInProgress
+      );
+      await assert.rejects(
+        () => createClassicMenuconfig("/ext"),
+        isFullCleanInProgress
+      );
+      await assert.rejects(
+        () => saveDefSdkconfig(workspaceUri),
+        isFullCleanInProgress
+      );
+      await assert.rejects(
+        () =>
+          ConfserverProcess.setDefaultValues("/ext", {
+            report: () => undefined,
+          }),
         isFullCleanInProgress
       );
     } finally {

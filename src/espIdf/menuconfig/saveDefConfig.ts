@@ -27,11 +27,20 @@ import { join } from "path";
 import { getCurrentIdfConfiguration } from "../../configuration/env";
 import { requireIdfPath, resolvePythonForIdfPy } from "./validation";
 import { menuconfigErrorPresentation } from "./menuconfigErrorPresentation";
+import { CleanSession } from "../../clean/cleanSession";
+import { idfTaskInProgress, IdfTaskName } from "../../common/error/knownError";
+
+function throwIfFullCleanActive() {
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(IdfTaskName.FullClean);
+  }
+}
 
 export async function saveDefSdkconfig(
   workspaceFolder: Uri,
   cancelToken?: CancellationToken
 ) {
+  throwIfFullCleanActive();
   if (cancelToken) {
     cancelToken.onCancellationRequested(() => {
       TaskManager.cancelTasks();
@@ -41,7 +50,9 @@ export async function saveDefSdkconfig(
   const modifiedEnv = getCurrentIdfConfiguration();
   const idfPath = requireIdfPath(modifiedEnv);
   const pythonBinPath = await resolvePythonForIdfPy();
+  throwIfFullCleanActive();
   const saveDefConfArgs = [join(idfPath, "tools", "idf.py"), "save-defconfig"];
+  throwIfFullCleanActive();
   const saveDefSdkconfigExecution = addProcessTask(
     "Save Default SDKCONFIG",
     workspaceFolder,

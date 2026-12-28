@@ -40,12 +40,51 @@ function isEnoent(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 }
 
+async function collectExistingPaths(root: string): Promise<Set<string>> {
+  const collected = new Set<string>();
+  const walk = async (current: string): Promise<void> => {
+    let stats;
+    try {
+      stats = await lstat(current);
+    } catch (error) {
+      if (isEnoent(error)) {
+        return;
+      }
+      throw error;
+    }
+    collected.add(current);
+    if (!stats.isDirectory()) {
+      return;
+    }
+    let entries: string[];
+    try {
+      entries = await readdir(current);
+    } catch (error) {
+      if (isEnoent(error)) {
+        return;
+      }
+      throw error;
+    }
+    for (const name of entries) {
+      await walk(join(current, name));
+    }
+  };
+  await walk(root);
+  return collected;
+}
+
 /**
  * Removes a path and waits for every started child deletion to settle before
  * returning. Unlike `fs.rm({ recursive: true })`, a locked child does not leave
  * sibling deletes running after this promise rejects.
  */
-async function removeEntry(path: string): Promise<void> {
+async function removeEntry(
+  path: string,
+  allowedPaths?: Set<string>
+): Promise<void> {
+  if (allowedPaths && !allowedPaths.has(path)) {
+    return;
+  }
   let stats;
   try {
     stats = await lstat(path);
@@ -66,8 +105,11 @@ async function removeEntry(path: string): Promise<void> {
       }
       throw error;
     }
+    const entriesToRemove = allowedPaths
+      ? entries.filter((name) => allowedPaths.has(join(path, name)))
+      : entries;
     const results = await Promise.allSettled(
-      entries.map((name) => removeEntry(join(path, name)))
+      entriesToRemove.map((name) => removeEntry(join(path, name), allowedPaths))
     );
     const rejection = results.find(
       (result): result is PromiseRejectedResult => result.status === "rejected"
@@ -110,9 +152,10 @@ async function removeEntry(path: string): Promise<void> {
 }
 
 export async function removePath(path: string): Promise<void> {
+  const originalPaths = await collectExistingPaths(path);
   for (let attempt = 1; ; attempt++) {
     try {
-      await removeEntry(path);
+      await removeEntry(path, attempt === 1 ? undefined : originalPaths);
       return;
     } catch (error) {
       const locked = toLockedPathError(error, path);

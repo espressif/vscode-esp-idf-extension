@@ -358,6 +358,7 @@ export const IdfTaskName = {
   FullClean: "full clean",
   Monitor: "monitor",
   SetTarget: "set target",
+  ResetDefaults: "reset to defaults",
 } as const;
 
 export function idfTargetNotSet(presentation?: ErrorPresentation): KnownError {
