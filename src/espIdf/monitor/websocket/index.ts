@@ -29,6 +29,7 @@ import {
   monitorWsPortInUse,
   monitorWsPortNotConfigured,
 } from "../../../common/error/knownError";
+import { CleanSession } from "../../../clean/cleanSession";
 
 export let IdfMonitorWebSocketServer: WSServer;
 
@@ -62,17 +63,42 @@ export async function startWithWebSocket(
       outputChannel: "Monitor",
     });
   }
+  if (CleanSession.isActive) {
+    IDFMonitor.throwBlockedByFullClean();
+  }
   if (IdfMonitorWebSocketServer) {
     IdfMonitorWebSocketServer.close();
   }
-  IdfMonitorWebSocketServer = new WSServer(wsPort);
-  IdfMonitorWebSocketServer.on("started", async () => {
-    IDFMonitor.updateConfiguration(monitorConfigResult.config);
-    await interruptMonitorWithDelay(
-      monitorConfigResult.config.workspaceFolder.uri
-    );
-    await IDFMonitor.start();
-  })
+  const wsServer = new WSServer(wsPort);
+  IdfMonitorWebSocketServer = wsServer;
+  wsServer
+    .on("started", async () => {
+      try {
+        if (IdfMonitorWebSocketServer !== wsServer) {
+          return;
+        }
+        if (CleanSession.isActive) {
+          IDFMonitor.throwBlockedByFullClean();
+        }
+        await interruptMonitorWithDelay(
+          monitorConfigResult.config.workspaceFolder.uri
+        );
+        if (IdfMonitorWebSocketServer !== wsServer) {
+          return;
+        }
+        if (CleanSession.isActive) {
+          IDFMonitor.throwBlockedByFullClean();
+        }
+        IDFMonitor.updateConfiguration(monitorConfigResult.config);
+        const startedTerminal = await IDFMonitor.start();
+        if (!startedTerminal) {
+          wsServer.close();
+        }
+      } catch (err) {
+        wsServer.close();
+        await handleError(LAUNCH_WS_MONITOR_COMMAND, err);
+      }
+    })
     .on("core-dump-detected", (resp) =>
       handleWsCoreDumpDetected(
         {
@@ -94,9 +120,10 @@ export async function startWithWebSocket(
       )
     )
     .on("close", () => {
-      IdfMonitorWebSocketServer.close();
+      wsServer.close();
     })
     .on("error", async (err) => {
+      wsServer.close();
       if (err?.message?.includes("EADDRINUSE")) {
         await handleError(
           LAUNCH_WS_MONITOR_COMMAND,
@@ -105,7 +132,6 @@ export async function startWithWebSocket(
       } else {
         await handleError(LAUNCH_WS_MONITOR_COMMAND, err);
       }
-      IdfMonitorWebSocketServer.close();
     });
-  IdfMonitorWebSocketServer.start();
+  wsServer.start();
 }

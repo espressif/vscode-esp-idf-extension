@@ -22,9 +22,19 @@ import { ESP } from "../../config";
 import { readParameter } from "../../configuration/idf";
 import { getIdfBuildPath } from "../../configuration/workspace";
 import { createEspIdfTerminal } from "../../terminal";
+import { CleanSession } from "../../clean/cleanSession";
+import { idfTaskInProgress, IdfTaskName } from "../../common/error/knownError";
+
+function throwIfFullCleanActive() {
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(IdfTaskName.FullClean);
+  }
+}
 
 export async function createClassicMenuconfig(extensionPath: string) {
+  throwIfFullCleanActive();
   await PreCheck.perform([openFolderCheck], async () => {
+    throwIfFullCleanActive();
     const workspaceFolder = ESP.GlobalConfiguration.store.getSelectedWorkspaceFolder();
     // Get build directory and sdkconfig file from settings
     const buildDirPath = getIdfBuildPath(workspaceFolder);
@@ -60,6 +70,7 @@ export async function createClassicMenuconfig(extensionPath: string) {
       currentSelectedConfig ? ` - (${currentSelectedConfig})` : ""
     }`;
 
+    throwIfFullCleanActive();
     await createEspIdfTerminal(
       extensionPath,
       terminalName,

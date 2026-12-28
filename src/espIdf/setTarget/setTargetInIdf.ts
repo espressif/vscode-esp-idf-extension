@@ -35,11 +35,14 @@ import {
 } from "../../configuration/workspace";
 import {
   capturedProcessText,
+  idfTaskInProgress,
+  IdfTaskName,
   isKnownError,
   childProcessFailed,
   missingDependency,
 } from "../../common/error/knownError";
 import { setTargetErrorPresentation } from "./setTargetErrorPresentation";
+import { CleanSession } from "../../clean/cleanSession";
 
 function isSetTargetBenignOutput(message: string): boolean {
   return message.includes("are satisfied");
@@ -49,6 +52,12 @@ export async function setTargetInIDF(
   workspaceFolder: Uri,
   selectedTarget: IdfTarget
 ) {
+  if (CleanSession.isActive) {
+    throw idfTaskInProgress(
+      IdfTaskName.FullClean,
+      setTargetErrorPresentation.idfTaskInProgress
+    );
+  }
   if (ConfserverProcess.exists()) {
     ConfserverProcess.dispose();
   }

@@ -28,6 +28,7 @@ import { flashMain } from "../flash/main";
 import { eraseFlashMain } from "../eraseFlash/main";
 import { buildFlashAndMonitorCapture } from "../buildFlashMonitor";
 import { monitorMain } from "../espIdf/monitor/main";
+import { CleanSession } from "../clean/cleanSession";
 
 // Map of command names to their corresponding VS Code command IDs
 const COMMAND_MAP: Record<string, string> = {
@@ -224,6 +225,12 @@ export function activateLanguageTool(context: vscode.ExtensionContext) {
                 return new vscode.LanguageModelToolResult([
                   new vscode.LanguageModelTextPart(message),
                 ]);
+              }
+              if (CleanSession.isActive) {
+                throw idfTaskInProgress(
+                  IdfTaskName.FullClean,
+                  setTargetErrorPresentation.idfTaskInProgress
+                );
               }
               if (isSettingIDFTarget) {
                 const message =

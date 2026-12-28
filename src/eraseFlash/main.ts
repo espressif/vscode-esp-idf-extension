@@ -34,6 +34,7 @@ import { EraseFlashSession } from "./eraseFlashSession";
 import { getConfigValueFromSDKConfig } from "../configuration/workspace";
 import { BuildSession } from "../build/buildSession";
 import { FlashSession } from "../flash/shared/flashSession";
+import { CleanSession } from "../clean/cleanSession";
 import {
   eraseBlockedBySecureConfig,
   eraseTerminated,
@@ -65,8 +66,14 @@ export async function eraseFlashMain(
   };
 
   try {
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
     if (!flashType) {
       flashType = await selectFlashMethod(workspaceFolder);
+    }
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
     }
     await interruptMonitorWithDelay(workspaceFolder.uri);
 
@@ -86,11 +93,17 @@ export async function eraseFlashMain(
     if (FlashSession.isActive) {
       throw idfTaskInProgress(IdfTaskName.Flash);
     }
+    if (CleanSession.isActive) {
+      throw idfTaskInProgress(IdfTaskName.FullClean);
+    }
 
     if (flashType === ESP.FlashType.JTAG) {
       await assertMinimumOpenOcdVersionForJtag(
         eraseJtagOpenOcdPresentation.versionTooLow
       );
+      if (CleanSession.isActive) {
+        throw idfTaskInProgress(IdfTaskName.FullClean);
+      }
     }
 
     session = EraseFlashSession.acquire();
